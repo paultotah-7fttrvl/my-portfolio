@@ -275,7 +275,7 @@ export default function App() {
       <section id="hero" className="hero" ref={heroRef}>
         <div className="hero-media" aria-hidden="true">
           <img
-            src="/hero-hospitality.jpg"
+            src="/hero-sf.jpg"
             alt=""
             fetchPriority="high"
           />
@@ -442,6 +442,15 @@ export default function App() {
       <footer className="site-footer">
         <span>People, Products & Possibilities</span>
         <span>© 2026 Paul Totah</span>
+        <span className="photo-credit">
+          Photo by{" "}
+          <a href="https://commons.wikimedia.org/wiki/File:Golden_Gate_Bridge_and_San_Francisco_skyline_from_Hawk_Hill_at_Blue_Hour_dllu.jpg">
+            Daniel L. Lu
+          </a>
+          ,{" "}
+          <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>
+          . Cropped and converted to black and white.
+        </span>
       </footer>
     </div>
   );
