@@ -10,10 +10,39 @@ const NAV_LINKS = [
 
 const CASE_STUDIES = [
   {
+    id: "household-fit",
+    eyebrow: "Independent concept",
+    title: "Household Fit: Rethinking Pet Sitter Search",
+    meta: ["Marketplace & Search Experience", "Interactive prototype"],
+    problem:
+      "A high rating says a sitter is generally well regarded. It says less about whether that home fits a particular pet: who else lives there, how the dogs play, and what the owner still needs to confirm.",
+    approach:
+      "I treated search as a household-fit problem and built an interactive prototype around a real pet and six fictional sitters. Returning owners can confirm, correct, or dismiss what past stays suggest before it changes the order of results. Someone with little history still gets eligible homes, plus one optional question. Two sitters can be compared, with the gaps named, before anyone is contacted. I also set success metrics, an A/B test plan, and the sample size for a future experiment. Those figures are planning assumptions.",
+    outcome:
+      "The prototype is something you can click through: search, comparison, and a simulated contact. It does not book a stay, and it does not claim a measured lift.",
+    disclaimer:
+      "This is an independent product exploration. It is not affiliated with or endorsed by Totah Pet Care. The sitters, pets, and results in the prototype are fictional.",
+    link: "/totah-pet-care/",
+    linkLabel: "Explore Live Prototype",
+    prominent: true,
+    image: "/rover-search.png",
+    imageAlt: "Household Fit search results showing homes that can take Milo, with a short reason for each match",
+    images: [
+      {
+        src: "/rover-search.png",
+        alt: "Household Fit search results showing homes that can take Milo, with a short reason for each match",
+      },
+      {
+        src: "/rover-compare.png",
+        alt: "Help Me Choose comparison of two fictional sitters, including play style, price, and what is still unknown",
+      },
+    ],
+  },
+  {
     id: "hotel-scanner",
-    eyebrow: "Prototype",
+    eyebrow: "Live prototype",
     title: "Hotel Multi-Date Rate Scanner",
-    meta: ["Hospitality tech", "Live prototype"],
+    meta: ["Pricing & Decision Support", "Live prototype"],
     problem:
       "Many travelers already know the hotel they want. When dates are flexible, comparing rates across stay options usually means repeating the same search again and again.",
     approach:
@@ -39,7 +68,7 @@ const CASE_STUDIES = [
     id: "seven-feet-travel",
     eyebrow: "Shipped product",
     title: "Seven Feet Travel",
-    meta: ["Vibe coded", "Live site", "My travel business"],
+    meta: ["Customer Experience", "Live business"],
     problem:
       "As an independent travel advisor, I needed a site that earns a stranger’s trust and turns visitors into trip inquiries. A template wouldn’t reflect how I work or what my clients care about.",
     approach: (
@@ -71,18 +100,24 @@ const CASE_STUDIES = [
       },
     ],
   },
+];
+
+const SKILL_GROUPS = [
   {
-    id: "domain-signal",
-    eyebrow: "Adjacent product work",
-    title: "Turning workflow friction into product signal",
-    meta: ["SAP", "Duetto", "Hyatt"],
-    problem:
-      "Before holding a formal PM title, most of my work sat next to the product: enterprise SaaS delivery, hotel commercial strategy, and hospitality technology used across large property footprints.",
-    approach:
-      "I stayed close to the workflow—why a rate plan stalls, why a forecast misses, why a feature fails to activate—and translated that friction into clearer requirements, prioritization input, and adoption support.",
-    outcome:
-      "That path is how I work now: domain judgment first, then a practical product direction teams can ship and customers can recognize.",
-    placeholder: "Domain work that informs product decisions",
+    title: "Product Discovery & Strategy",
+    body: "Customer discovery, problem framing, product strategy, roadmap prioritization, PRDs, user stories, and experimentation.",
+  },
+  {
+    title: "Data, Analytics & Platforms",
+    body: "Business intelligence, reporting workflows, product analytics, forecasting, pricing, API integrations, and platform requirements.",
+  },
+  {
+    title: "Execution & Product Operations",
+    body: "Cross-functional delivery, release readiness, stakeholder management, defect triage, root cause analysis, and process optimization.",
+  },
+  {
+    title: "AI & Rapid Prototyping",
+    body: "Claude Code, Cursor, MCP, GitHub, Figma, API integration, AI-assisted development, and workflow automation.",
   },
 ];
 
@@ -158,7 +193,9 @@ function CaseStudy({ study, index }) {
       <div
         className={`case-media${study.placeholder ? " placeholder" : ""}${
           study.images?.length ? " case-media-stack" : ""
-        }${study.image?.endsWith(".png") || study.images ? " product-shot" : ""}`}
+        }${study.image?.endsWith(".png") || study.images ? " product-shot" : ""}${
+          study.mediaClass ? ` ${study.mediaClass}` : ""
+        }`}
       >
         {study.placeholder ? (
           <span>{study.placeholder}</span>
@@ -190,11 +227,17 @@ function CaseStudy({ study, index }) {
           <strong>Result</strong>
           <p>{study.outcome}</p>
         </div>
-        {study.link && (
-          <a className="case-link" href={study.link} target="_blank" rel="noreferrer">
-            {study.linkLabel} →
-          </a>
-        )}
+        {study.disclaimer && <p className="case-disclaimer">{study.disclaimer}</p>}
+        {study.link &&
+          (study.prominent ? (
+            <a className="case-cta" href={study.link}>
+              {study.linkLabel}
+            </a>
+          ) : (
+            <a className="case-link" href={study.link} target="_blank" rel="noreferrer">
+              {study.linkLabel} →
+            </a>
+          ))}
       </div>
     </article>
   );
@@ -204,6 +247,7 @@ export default function App() {
   const [scrolled, setScrolled] = useState(false);
   const [heroRef, heroInView] = useInView(0.12);
   const [approachRef, approachInView] = useInView(0.12);
+  const [skillsRef, skillsInView] = useInView(0.12);
   const [contactRef, contactInView] = useInView(0.16);
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 24);
@@ -237,18 +281,24 @@ export default function App() {
           />
         </div>
         <div className={`hero-content${heroInView ? " is-visible" : ""}`}>
-          <p className="eyebrow">Product-minded · B2B SaaS</p>
+          <p className="eyebrow">People, Products & Possibilities</p>
           <h1 className="hero-brand">
             <em>Paul</em> Totah<span>.</span>
           </h1>
           <p className="hero-title">
-            Revenue and enterprise experience, applied to product problems.
+            Turning complex customer problems into practical product solutions.
           </p>
           <p className="hero-copy">
-            I connect customer workflows, commercial strategy, and enterprise SaaS
-            delivery to shippable product ideas—using AI-assisted prototyping to
-            move from friction to something you can test.
+            I bring together customer discovery, commercial strategy, enterprise SaaS
+            experience and AI-assisted prototyping to build products that solve real
+            problems.
           </p>
+          <ul className="hero-skills">
+            <li>Product Strategy</li>
+            <li>Enterprise SaaS</li>
+            <li>Data & Analytics</li>
+            <li>AI & Rapid Prototyping</li>
+          </ul>
           <button type="button" className="primary-cta" onClick={() => scrollTo("work")}>
             See selected work ↓
           </button>
@@ -259,11 +309,11 @@ export default function App() {
         <div className="section-inner">
           <div className="section-heading">
             <p className="eyebrow">Selected work</p>
-            <h2>Product thinking from real customer friction</h2>
+            <h2>Product thinking in practice.</h2>
             <p>
-              A short set of case studies: a live prototype and a product I
-              built and shipped for my own business, plus the domain work that
-              shapes how I make product decisions.
+              An independent search concept, a live rate prototype, and the
+              travel business I run. Each one starts with a customer problem
+              and a chance to see whether the idea holds up.
             </p>
           </div>
           <div className="case-list">
@@ -284,9 +334,8 @@ export default function App() {
             <p className="eyebrow">How I work</p>
             <h2>A practical path from friction to a testable product idea</h2>
             <p>
-              I do not lead with a long skill list. I lead with a method that
-              stays useful whether the next step is a prototype, a PRD, or a
-              sharper problem statement.
+              A method that stays useful whether the next step is a prototype, a
+              PRD, or a sharper problem statement.
             </p>
           </div>
           <div className="approach-grid" ref={approachRef}>
@@ -301,6 +350,22 @@ export default function App() {
                 <p>{step.body}</p>
               </article>
             ))}
+          </div>
+          <div className="skills-block" ref={skillsRef}>
+            <p className="eyebrow">Core skills</p>
+            <div className="approach-grid">
+              {SKILL_GROUPS.map((group, index) => (
+                <article
+                  key={group.title}
+                  className={`approach-item${skillsInView ? " in-view" : ""}`}
+                  style={{ transitionDelay: `${index * 0.08}s` }}
+                >
+                  <span className="index">0{index + 1}</span>
+                  <h3>{group.title}</h3>
+                  <p>{group.body}</p>
+                </article>
+              ))}
+            </div>
           </div>
         </div>
       </section>
@@ -320,11 +385,12 @@ export default function App() {
               are meant to solve.
             </p>
             <p>
-              Formal product management is a newer chapter. The useful part is
-              not years in the seat—it is the judgment I already built around
-              customer workflows, revenue decisions, and enterprise delivery, now
-              paired with AI-forward tools like <strong>Claude</strong> and{" "}
-              <strong>Cursor</strong> to move faster from problem to prototype.
+              Formal product management is a newer chapter. What I bring is the
+              judgment from those jobs: customer workflows, commercial decisions,
+              and enterprise delivery. Hospitality is one place I learned it. I
+              use that same judgment, with tools like <strong>Claude</strong> and{" "}
+              <strong>Cursor</strong>, on search, marketplaces, and operations
+              software.
             </p>
           </div>
           <div className="proof-points">
@@ -374,6 +440,7 @@ export default function App() {
       </section>
 
       <footer className="site-footer">
+        <span>People, Products & Possibilities</span>
         <span>© 2026 Paul Totah</span>
       </footer>
     </div>
