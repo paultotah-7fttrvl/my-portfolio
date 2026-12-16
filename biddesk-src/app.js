@@ -219,7 +219,7 @@ function axisLabel(value, yMax) {
   return money(Math.round(value))
 }
 
-function lineChart({ title, solidName, dashedName, categories, solid, dashed, floorAtZero }) {
+function lineChart({ title, solidName, dashedName, categories, solid, dashed, floorAtZero, tips }) {
   const width = 640
   const height = 168
   const pad = { l: 52, r: 12, t: 22, b: 32 }
@@ -241,13 +241,26 @@ function lineChart({ title, solidName, dashedName, categories, solid, dashed, fl
     values
       ? `<polyline class="${klass}" points="${values.map((value, index) => `${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`).join(" ")}"></polyline>`
       : ""
-  const dots = (values, klass) =>
+  const dotTip = (name, index, value) => {
+    if (tips?.[index] && name === solidName) return tips[index]
+    if (dashed && name === solidName && Math.abs(solid[index] - dashed[index]) < 0.5) {
+      return `${solidName} ${money(solid[index])} · ${dashedName} ${money(dashed[index])} · ${categories[index]}`
+    }
+    return `${name} · ${categories[index]} · ${money(value)}`
+  }
+  const dots = (values, klass, name, skip) =>
     values
       ? values
-          .map(
-            (value, index) =>
-              `<circle class="${klass}" cx="${xAt(index).toFixed(1)}" cy="${yAt(value).toFixed(1)}" r="4"></circle>`,
-          )
+          .map((value, index) => {
+            if (skip?.(index)) return ""
+            const x = xAt(index).toFixed(1)
+            const y = yAt(value).toFixed(1)
+            const tip = dotTip(name, index, value)
+            return `<g class="plot-dot">
+              <circle class="${klass}" cx="${x}" cy="${y}" r="4"></circle>
+              <circle class="hit" cx="${x}" cy="${y}" r="12" tabindex="0" data-tip="${esc(tip)}" aria-label="${esc(tip)}"></circle>
+            </g>`
+          })
           .join("")
       : ""
   const labels = categories
@@ -278,8 +291,8 @@ function lineChart({ title, solidName, dashedName, categories, solid, dashed, fl
         ${grid}
         ${poly(dashed, "line dashed")}
         ${poly(solid, "line solid")}
-        ${dots(dashed, "dot dashed")}
-        ${dots(solid, "dot solid")}
+        ${dots(dashed, "dot dashed", dashedName, (index) => solid && Math.abs(solid[index] - dashed[index]) < 0.5)}
+        ${dots(solid, "dot solid", solidName)}
         ${labels}
       </svg>
       <p class="quiet">${esc(solidName)} ${esc(readout)}.</p>
@@ -312,9 +325,14 @@ function stepCharts(stay) {
   const rates = stepValue(stay.steps, (step) => step.rate)
   const food = stay.steps.map((step) => step.fbMin)
   const rental = stay.steps.map((step) => step.rental)
+  const rateTips = stay.steps.map((step, index) =>
+    step.rateLabel && index !== stay.steps.length - 1
+      ? `${categories[index]} · rate stayed ${money(rates[index])}`
+      : `${categories[index]} · ${money(rates[index])}`,
+  )
   return `
     <div class="step-charts">
-      ${lineChart({ title: "Rate", solidName: "Rate", categories, solid: rates, dashed: null, floorAtZero: false })}
+      ${lineChart({ title: "Rate", solidName: "Rate", categories, solid: rates, dashed: null, floorAtZero: false, tips: rateTips })}
       ${lineChart({ title: "Food minimum", solidName: "Minimum", categories, solid: food, dashed: null, floorAtZero: true })}
       ${lineChart({ title: "Meeting rental", solidName: "Rental", categories, solid: rental, dashed: null, floorAtZero: true })}
     </div>`
@@ -698,6 +716,7 @@ function render(options = {}) {
   const lookId = currentLookId()
   if (lookId) {
     renderLook(dealById(lookId))
+    if (options.scroll === "keep") return
     if (options.scroll === "history") {
       document.querySelector(".history")?.scrollIntoView()
       return
@@ -718,6 +737,7 @@ function render(options = {}) {
   const deal = dealById(id)
   if (deal.id === "vanta") renderVanta(deal)
   else renderTakeOrCounter(deal, deal.id === "association" ? state.associationRate : deal.calc.askRate)
+  if (options.scroll === "keep") return
   if (options.scroll === "history") {
     document.querySelector(".history")?.scrollIntoView()
     return
@@ -813,6 +833,61 @@ function paintSearch(query) {
     : `<li class="quiet">No planner or account matches.</li>`
 }
 
+let chartTip = null
+
+function ensureChartTip() {
+  if (!chartTip) {
+    chartTip = document.createElement("div")
+    chartTip.className = "chart-tip"
+    chartTip.hidden = true
+    document.body.appendChild(chartTip)
+  }
+  return chartTip
+}
+
+function hideChartTip() {
+  if (chartTip) chartTip.hidden = true
+}
+
+function showChartTip(hit) {
+  const node = ensureChartTip()
+  node.textContent = hit.getAttribute("data-tip")
+  node.hidden = false
+  const rect = hit.getBoundingClientRect()
+  const above = rect.top > 56
+  node.style.transform = above ? "translate(-50%, calc(-100% - 10px))" : "translate(-50%, 10px)"
+  node.style.top = `${above ? rect.top : rect.bottom}px`
+  node.style.left = `${rect.left + rect.width / 2}px`
+  const tipRect = node.getBoundingClientRect()
+  const pad = 8
+  let shift = 0
+  if (tipRect.left < pad) shift = pad - tipRect.left
+  if (tipRect.right > window.innerWidth - pad) shift = window.innerWidth - pad - tipRect.right
+  if (shift) node.style.left = `${rect.left + rect.width / 2 + shift}px`
+}
+
+document.addEventListener("pointerover", (event) => {
+  const hit = event.target.closest?.("[data-tip]")
+  if (hit) showChartTip(hit)
+})
+
+document.addEventListener("pointerout", (event) => {
+  const hit = event.target.closest?.("[data-tip]")
+  if (!hit || hit.contains(event.relatedTarget)) return
+  hideChartTip()
+})
+
+document.addEventListener("focusin", (event) => {
+  const hit = event.target.closest?.("[data-tip]")
+  if (hit) showChartTip(hit)
+})
+
+document.addEventListener("focusout", (event) => {
+  if (event.target.closest?.("[data-tip]")) hideChartTip()
+})
+
+window.addEventListener("scroll", hideChartTip, true)
+
 document.addEventListener("submit", (event) => {
   if (event.target.id === "find-form") event.preventDefault()
 })
@@ -842,8 +917,9 @@ document.addEventListener("click", async (event) => {
     const stay = deal.history.stays.find((item) => item.id === stayButton.dataset.stay)
     state.historyStay[deal.id] = stay.id
     state.historyRate[deal.id] = stay.signedRate
-    render({ scroll: "history" })
-    document.querySelector(`[data-stay="${stay.id}"]`)?.focus()
+    hideChartTip()
+    render({ scroll: "keep" })
+    document.querySelector(`[data-stay="${stay.id}"]`)?.focus({ preventScroll: true })
     return
   }
   const weekButton = event.target.closest("[data-week]")

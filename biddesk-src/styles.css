@@ -512,9 +512,26 @@ th {
   stroke-dasharray: 5 4;
 }
 
-.chart .dot { fill: var(--ink); }
+.chart .dot { fill: var(--ink); pointer-events: none; }
 .chart .dot.dashed { fill: var(--counter); }
 .chart .x { fill: var(--ink); }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .plot-dot:hover .dot,
+.chart .plot-dot:focus-within .dot { stroke: var(--card); stroke-width: 3; }
+
+.chart-tip {
+  position: fixed;
+  z-index: 30;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--header);
+  color: var(--header-text);
+  font-size: 0.85rem;
+  font-weight: 650;
+  white-space: nowrap;
+  pointer-events: none;
+}
 
 .step-charts { display: grid; gap: 4px; }
 
