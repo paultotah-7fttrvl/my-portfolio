@@ -88,9 +88,16 @@ function esc(value) {
     .replaceAll('"', "&quot;")
 }
 
+function currentLookId() {
+  const id = location.hash.replace(/^#/, "")
+  if (!id.startsWith("look-")) return null
+  const dealId = id.slice("look-".length)
+  return DEALS.some((deal) => deal.id === dealId) ? dealId : null
+}
+
 function currentId() {
   const id = location.hash.replace(/^#/, "")
-  if (!id || id === "inbox") return null
+  if (!id || id === "inbox" || id.startsWith("look-")) return null
   return DEALS.some((deal) => deal.id === id) ? id : null
 }
 
@@ -179,6 +186,140 @@ function historyVersus(stay, rate) {
   return `${money(rate)} would have been ${money(Math.abs(profitDelta))} ${moreOrLess} profit than the ${money(stay.signedRate)} that signed. Hotel ADR would have been ${adrMoney(now.hotelAdr)} instead of ${adrMoney(signed.hotelAdr)}.`
 }
 
+function stepValue(steps, pick) {
+  let carried = 0
+  return steps.map((step) => {
+    const value = pick(step)
+    if (value != null) carried = value
+    return carried
+  })
+}
+
+function stepLabels(steps) {
+  return steps.map((step, index) => {
+    if (index === steps.length - 1) return "Signed"
+    if (step.rateLabel) return "No counter"
+    if (/first offer/i.test(step.who)) return "First offer"
+    if (/second offer|afternoon/i.test(step.who)) return "Next offer"
+    if (/asked/i.test(step.who)) return "Asked"
+    return "Counter"
+  })
+}
+
+function chartScale(values, floorAtZero) {
+  const max = Math.max(...values)
+  const min = Math.min(...values)
+  if (floorAtZero) return { yMin: 0, yMax: Math.max(max * 1.2, 1) }
+  const pad = Math.max((max - min) * 0.35, max * 0.06)
+  return { yMin: min - pad, yMax: max + pad }
+}
+
+function axisLabel(value, yMax) {
+  if (yMax >= 10000) return `$${Math.round(value / 1000)}k`
+  return money(Math.round(value))
+}
+
+function lineChart({ title, solidName, dashedName, categories, solid, dashed, floorAtZero }) {
+  const width = 640
+  const height = 168
+  const pad = { l: 52, r: 12, t: 22, b: 32 }
+  const all = dashed ? [...solid, ...dashed] : solid
+  const { yMin, yMax } = chartScale(all, floorAtZero)
+  const innerW = width - pad.l - pad.r
+  const innerH = height - pad.t - pad.b
+  const xAt = (index) => pad.l + (categories.length === 1 ? innerW / 2 : (index / (categories.length - 1)) * innerW)
+  const yAt = (value) => pad.t + (1 - (value - yMin) / (yMax - yMin)) * innerH
+  const ticks = [0, 1, 2].map((i) => yMin + ((yMax - yMin) * i) / 2)
+  const grid = ticks
+    .map((tick) => {
+      const y = yAt(tick).toFixed(1)
+      return `<line x1="${pad.l}" y1="${y}" x2="${width - pad.r}" y2="${y}" stroke="#e0d6c8"></line>
+        <text x="${pad.l - 8}" y="${y}" text-anchor="end" dominant-baseline="middle">${esc(axisLabel(tick, yMax))}</text>`
+    })
+    .join("")
+  const poly = (values, klass) =>
+    values
+      ? `<polyline class="${klass}" points="${values.map((value, index) => `${xAt(index).toFixed(1)},${yAt(value).toFixed(1)}`).join(" ")}"></polyline>`
+      : ""
+  const dots = (values, klass) =>
+    values
+      ? values
+          .map(
+            (value, index) =>
+              `<circle class="${klass}" cx="${xAt(index).toFixed(1)}" cy="${yAt(value).toFixed(1)}" r="4"></circle>`,
+          )
+          .join("")
+      : ""
+  const labels = categories
+    .map((label, index) => {
+      const last = index === categories.length - 1 && categories.length > 1
+      const first = index === 0 && categories.length > 1
+      const anchor = first ? "start" : last ? "end" : "middle"
+      const x = first ? pad.l : last ? width - pad.r : xAt(index)
+      return `<text class="x" x="${x.toFixed(1)}" y="${height - 8}" text-anchor="${anchor}">${esc(label)}</text>`
+    })
+    .join("")
+  const readout = categories
+    .map((label, index) => `${label} ${axisLabel(solid[index], yMax)}`)
+    .join(", ")
+  const described = dashed
+    ? `${title}. ${solidName}: ${solid.map((value, index) => `${categories[index]} ${axisLabel(value, yMax)}`).join(", ")}. ${dashedName}: ${dashed.map((value, index) => `${categories[index]} ${axisLabel(value, yMax)}`).join(", ")}.`
+    : `${title}. ${solid.map((value, index) => `${categories[index]} ${axisLabel(value, yMax)}`).join(", ")}.`
+  const legend = dashed
+    ? `<span class="legend"><i class="key solid"></i> ${esc(solidName)} <i class="key dashed"></i> ${esc(dashedName)}</span>`
+    : ""
+  return `
+    <figure class="chart">
+      <figcaption>
+        <strong>${esc(title)}</strong>
+        ${legend}
+      </figcaption>
+      <svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(described)}">
+        ${grid}
+        ${poly(dashed, "line dashed")}
+        ${poly(solid, "line solid")}
+        ${dots(dashed, "dot dashed")}
+        ${dots(solid, "dot solid")}
+        ${labels}
+      </svg>
+      <p class="quiet">${esc(solidName)} ${esc(readout)}.</p>
+    </figure>`
+}
+
+function yearCharts(stays) {
+  const categories = stays.map((stay) => stay.id)
+  const signed = stays.map((stay) => stay.signedRate)
+  const firstOffer = stays.map((stay) => stay.steps[0].rate)
+  const spent = stays.map((stay) => stay.fbActual)
+  const minimum = stays.map((stay) => stay.steps[stay.steps.length - 1].fbMin)
+  const collected = stays.map((stay) => stay.rentalCollected)
+  const offeredRental = stays.map((stay) => stay.steps[0].rental)
+  const same = stays.filter((stay) => stay.samePackage !== false)
+  const sameNote = same.length > 1
+    ? ` On the same package, the signed rate went from ${money(same[0].signedRate)} to ${money(same[same.length - 1].signedRate)}. A later jump is a different package, not a higher price on the same rooms.`
+    : ""
+  return `
+    <div class="year-charts">
+      ${lineChart({ title: "Rate", solidName: "Signed", dashedName: "First offer", categories, solid: signed, dashed: firstOffer, floorAtZero: false })}
+      ${lineChart({ title: "Food and beverage", solidName: "Spent", dashedName: "Minimum", categories, solid: spent, dashed: minimum, floorAtZero: true })}
+      ${lineChart({ title: "Meeting room", solidName: "Collected", dashedName: "First offer", categories, solid: collected, dashed: offeredRental, floorAtZero: true })}
+    </div>
+    <p class="quiet">${esc(`Each chart is one term across these meetings.${sameNote}`)}</p>`
+}
+
+function stepCharts(stay) {
+  const categories = stepLabels(stay.steps)
+  const rates = stepValue(stay.steps, (step) => step.rate)
+  const food = stay.steps.map((step) => step.fbMin)
+  const rental = stay.steps.map((step) => step.rental)
+  return `
+    <div class="step-charts">
+      ${lineChart({ title: "Rate", solidName: "Rate", categories, solid: rates, dashed: null, floorAtZero: false })}
+      ${lineChart({ title: "Food minimum", solidName: "Minimum", categories, solid: food, dashed: null, floorAtZero: true })}
+      ${lineChart({ title: "Meeting rental", solidName: "Rental", categories, solid: rental, dashed: null, floorAtZero: true })}
+    </div>`
+}
+
 function historyBlock(deal) {
   const history = deal.history
   const stay = selectedStay(deal)
@@ -217,16 +358,23 @@ function historyBlock(deal) {
     ? "Meeting rental stays waived."
     : `Meeting rental stays at ${money(stay.rentalCollected)}.`
 
+  const acrossYears = history.stays.length > 1 ? yearCharts(history.stays) : ""
   return `
     <section class="panel history">
       <p class="eyebrow">Who you’re replying to</p>
       <h2>${esc(history.title)}</h2>
+      ${acrossYears}
       <p class="quiet">${esc(history.note)}</p>
       ${switcher}
       <h3 class="path-headline">${esc(stay.headline)}</h3>
-      <ol class="path">${steps}</ol>
+      ${stepCharts(stay)}
       <p class="insight">${esc(stay.insight)}</p>
-      <div class="rate-lab">
+      <details class="rounds">
+        <summary>Read the rounds</summary>
+        <ol class="path">${steps}</ol>
+      </details>
+      <details class="rate-lab">
+        <summary>If the rate had been a dollar different</summary>
         <div class="slider-head">
           <p class="eyebrow">If this rate had been different</p>
           <p class="slider-readout" data-bind="h-rate">${money(rate)}</p>
@@ -246,7 +394,7 @@ function historyBlock(deal) {
         </div>
         <p data-bind="h-versus">${esc(historyVersus(stay, rate))}</p>
         <p class="quiet">${esc(stay.sliderNote || "The rooms stay as they were.")} Food profit stays at 30% of the ${money(stay.fbActual)} spent. ${rentalNote} The other ${stay.otherRooms.toLocaleString("en-US")} rooms sold those nights stay at ${adrMoney(stay.otherAdr)}. Only the group rate moves.</p>
-      </div>
+      </details>
     </section>`
 }
 
@@ -321,8 +469,28 @@ function renderInbox() {
   shell("Today’s replies — Bid Desk", `
     <p class="eyebrow">The Hartwell</p>
     <h1>Today’s replies</h1>
-    <p class="lede">Three group RFPs need an answer. The badge is a recommendation on the business. You still write the email.</p>
+    <p class="lede">Look up the planner first. A repeat account shows every meeting already on the books. The badges below are this week’s reply.</p>
+    <form id="find-form" class="find" role="search">
+      <label for="find">Planner or account</label>
+      <input id="find" type="search" placeholder="Dana Okonkwo or Meridian" autocomplete="off">
+    </form>
+    <ul class="find-results" id="find-results"></ul>
     <ul class="inbox">${cards}</ul>`)
+}
+
+function renderLook(deal) {
+  const repeat = deal.history.stays.length > 1
+  const count = deal.history.stays.length
+  shell(`${deal.planner} — Bid Desk`, `
+    <a class="back" href="#inbox">Today’s replies</a>
+    <p class="eyebrow">${repeat ? "Repeat business" : "No history at this hotel"}</p>
+    <h1>${esc(deal.planner)}</h1>
+    <p class="lede">${esc(deal.account)} · ${esc(deal.plannerType)}</p>
+    <p class="quiet">${repeat
+      ? `${count} meetings already on the books at the Hartwell, under this planner. The lines are those contracts, not a forecast.`
+      : `Nothing on the books here for ${esc(deal.planner)}. The lines below are the closest comparable, and they are labeled as such.`}</p>
+    ${historyBlock(deal)}
+    <p class="this-week"><a href="#${deal.id}">This week’s RFP · ${esc(deal.datesLabel)} · Ask ${money(deal.askedRate)} · ${esc(deal.stance)}</a></p>`)
 }
 
 function renderTakeOrCounter(deal, replyRate) {
@@ -527,6 +695,16 @@ function renderVanta(deal) {
 }
 
 function render(options = {}) {
+  const lookId = currentLookId()
+  if (lookId) {
+    renderLook(dealById(lookId))
+    if (options.scroll === "history") {
+      document.querySelector(".history")?.scrollIntoView()
+      return
+    }
+    window.scrollTo(0, 0)
+    return
+  }
   const id = currentId()
   if (!id) {
     state.associationRate = 199
@@ -611,7 +789,39 @@ function paintHistory(dealId) {
   if (slider) slider.setAttribute("aria-valuetext", money(rate))
 }
 
+function paintSearch(query) {
+  const list = document.getElementById("find-results")
+  if (!list) return
+  const q = query.trim().toLowerCase()
+  if (!q) {
+    list.innerHTML = ""
+    return
+  }
+  const matches = DEALS.filter(
+    (deal) => deal.planner.toLowerCase().includes(q) || deal.account.toLowerCase().includes(q),
+  )
+  list.innerHTML = matches.length
+    ? matches
+        .map((deal) => {
+          const count = deal.history.stays.length
+          const line = count > 1
+            ? `Repeat. ${count} meetings on the books at the Hartwell.`
+            : "No meetings on the books here. One comparable."
+          return `<li><a href="#look-${deal.id}"><span class="account">${esc(deal.planner)}</span><span class="meeting">${esc(deal.account)}</span><span class="reason">${esc(line)}</span></a></li>`
+        })
+        .join("")
+    : `<li class="quiet">No planner or account matches.</li>`
+}
+
+document.addEventListener("submit", (event) => {
+  if (event.target.id === "find-form") event.preventDefault()
+})
+
 document.addEventListener("input", (event) => {
+  if (event.target.id === "find") {
+    paintSearch(event.target.value)
+    return
+  }
   if (event.target.id === "rate-slider") {
     state.associationRate = Number(event.target.value)
     paintAssociation()

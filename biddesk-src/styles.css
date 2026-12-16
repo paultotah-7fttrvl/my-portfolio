@@ -424,6 +424,108 @@ th {
 
 .history { scroll-margin-top: 84px; }
 
+.find { margin: 18px 0 8px; }
+
+.find label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.find input {
+  width: min(420px, 100%);
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  background: var(--card);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font: inherit;
+  font-size: 1rem;
+}
+
+.find-results {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.find-results a {
+  display: grid;
+  gap: 2px;
+  padding: 14px 16px;
+  color: inherit;
+  text-decoration: none;
+  background: var(--card);
+  border: 1px solid var(--ink);
+  border-radius: 14px;
+}
+
+.this-week { margin-top: 18px; }
+.this-week a { color: inherit; }
+
+.chart { margin: 14px 0 0; }
+
+.chart figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  margin-bottom: 4px;
+}
+
+.legend {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+
+.key {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 2px solid var(--ink);
+  margin: 0 4px 3px 10px;
+  vertical-align: middle;
+}
+
+.key.dashed { border-top-style: dashed; border-top-color: var(--counter); }
+
+.chart svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  font-size: 12px;
+  fill: var(--muted);
+}
+
+.chart .line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+
+.chart .line.dashed {
+  stroke: var(--counter);
+  stroke-dasharray: 5 4;
+}
+
+.chart .dot { fill: var(--ink); }
+.chart .dot.dashed { fill: var(--counter); }
+.chart .x { fill: var(--ink); }
+
+.step-charts { display: grid; gap: 4px; }
+
+.rounds { margin-top: 12px; }
+
+details summary {
+  cursor: pointer;
+  font-weight: 650;
+  padding: 8px 0;
+}
+
 .stay-switch { flex-wrap: wrap; margin-top: 8px; }
 
 .path-headline {

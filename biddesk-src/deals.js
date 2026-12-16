@@ -144,6 +144,7 @@ const DEALS = [
           label: "Feb 2026 · $198 → $214",
           headline: "The rate went up because the package changed.",
           insight: "The first offer was $198 for 150 standard rooms. Dana did not counter that rate. She added 12 suite nights and a second general session. The standard rooms stayed at $198. Suites were $414, so the contract rate of $214 is the blend, not a higher price on the same rooms. The food minimum rose to $28,000 for the second session, the rental was waived, and she spent $31,000.",
+          samePackage: false,
           signedRate: 214,
           sliderMin: 198,
           sliderMax: 230,
