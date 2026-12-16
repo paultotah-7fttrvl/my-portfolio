@@ -305,6 +305,12 @@ function yearCharts(stays) {
   const minimum = stays.map((stay) => stay.steps[stay.steps.length - 1].fbMin)
   const collected = stays.map((stay) => stay.rentalCollected)
   const offeredRental = stays.map((stay) => stay.steps[0].rental)
+  const rentalOffers = stays
+    .map((stay) => `${stay.id} ${stay.steps[0].rental === 0 ? "none" : money(stay.steps[0].rental)}`)
+    .join(", ")
+  const rentalEnded = stays.every((stay) => stay.rentalCollected === 0)
+    ? "The signed contract waived it each time."
+    : "The solid line is what they paid for the room on the signed contract."
   const same = stays.filter((stay) => stay.samePackage !== false)
   const sameNote = same.length > 1
     ? ` On the same package, the signed rate went from ${money(same[0].signedRate)} to ${money(same[same.length - 1].signedRate)}. A later jump is a different package, not a higher price on the same rooms.`
@@ -317,16 +323,27 @@ function yearCharts(stays) {
       ${lineChart({ title: "Food and beverage", solidName: "Spent", dashedName: "Minimum", categories, solid: spent, dashed: minimum, floorAtZero: true })}
       ${lineChart({
         title: "Meeting rental",
-        solidName: "Paid",
-        dashedName: "First offer",
+        solidName: "Signed",
+        dashedName: "Offered",
         categories,
         solid: collected,
         dashed: offeredRental,
         floorAtZero: true,
         zeroLabel: "waived",
-        note: "Paid is the rental on the signed contract. Waived means the room was complimentary.",
+        note: `The hotel offered a rental: ${rentalOffers}. They negotiated that too. ${rentalEnded}`,
       })}
     </div>`
+}
+
+function rentalStage(steps, index) {
+  const amount = steps[index].rental
+  const offered = steps[0].rental
+  if (index === 0) {
+    return { label: "Rental offered", value: amount === 0 ? "None" : money(amount), aside: "" }
+  }
+  if (amount > 0) return { label: "Rental", value: money(amount), aside: "" }
+  if (offered === 0) return { label: "Rental", value: "None", aside: "It was not on the first offer." }
+  return { label: "Rental", value: "Waived", aside: `Off the ${money(offered)} offer.` }
 }
 
 function lifecycle(stay) {
@@ -334,6 +351,7 @@ function lifecycle(stay) {
     .map((step, index) => {
       const last = index === stay.steps.length - 1
       const rate = step.rateLabel || money(step.rate)
+      const rental = rentalStage(stay.steps, index)
       const spent = step.fbActual
         ? `<div><dt>Food spent</dt><dd>${money(step.fbActual)}</dd></div>`
         : ""
@@ -345,7 +363,7 @@ function lifecycle(stay) {
           <dl>
             <div><dt>Food minimum</dt><dd>${money(step.fbMin)}</dd></div>
             ${spent}
-            <div><dt>Meeting rental</dt><dd>${step.rental === 0 ? "Waived" : money(step.rental)}</dd></div>
+            <div><dt>${esc(rental.label)}</dt><dd>${esc(rental.value)}${rental.aside ? `<span class="life-aside">${esc(rental.aside)}</span>` : ""}</dd></div>
           </dl>
           ${step.detail ? `<p class="life-detail">${esc(step.detail)}</p>` : ""}
         </li>`
