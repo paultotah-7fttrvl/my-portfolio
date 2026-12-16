@@ -1,6 +1,8 @@
 const state = {
   associationRate: 199,
   vantaWeek: "citywide",
+  historyStay: {},
+  historyRate: {},
 }
 
 const CHECKS = []
@@ -67,6 +69,15 @@ function runChecks() {
     packageNet({ ...vanta, rate: vanta.askRate, fbProfit: vanta.askFbProfit, displacement: later.displacement }).net,
     56200,
   )
+  const dana = DEALS[0].history.stays[0]
+  const atSigned = bookingEconomics(dana, 195)
+  const atFirstOffer = bookingEconomics(dana, 206)
+  expectCheck("Dana 2023 profit", atSigned.profit, 32100)
+  expectCheck("Dana 2023 ADR cents", Math.round(atSigned.hotelAdr * 100), 18940)
+  expectCheck("Dana 2023 dollar of rate", atFirstOffer.profit - atSigned.profit, 1870)
+  const blend = DEALS[0].history.stays[3]
+  expectCheck("Dana 2026 blend", blend.signedRate, 214)
+  expectCheck("Dana 2026 rooms", 150 * 198 + 12 * 414, 162 * 214)
 }
 
 function esc(value) {
@@ -125,21 +136,116 @@ function termRows(terms, { bindRate = false } = {}) {
     .join("")
 }
 
-function historyBlock(history) {
-  const head = history.columns.map((column) => `<th>${esc(column)}</th>`).join("")
-  const body = history.rows
-    .map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join("")}</tr>`)
+function adrMoney(amount) {
+  const rounded = Math.round(amount * 100) / 100
+  return `$${rounded.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+function selectedStay(deal) {
+  const stays = deal.history.stays
+  return stays.find((stay) => stay.id === state.historyStay[deal.id]) || stays[0]
+}
+
+function selectedHistoryRate(deal, stay) {
+  if (state.historyStay[deal.id] === stay.id && Number.isFinite(state.historyRate[deal.id])) {
+    return state.historyRate[deal.id]
+  }
+  return stay.signedRate
+}
+
+function bookingEconomics(stay, rate) {
+  const roomNights = stay.paidRoomNights
+  const roomRevenue = roomNights * rate
+  const profit = roomRevenue - roomNights * HOTEL.variableCost + stay.fbProfit + stay.rentalCollected
+  const sold = roomNights + stay.otherRooms
+  const hotelAdr = (roomRevenue + stay.otherRooms * stay.otherAdr) / sold
+  return { profit, hotelAdr, perDollarProfit: roomNights, perDollarAdr: roomNights / sold }
+}
+
+function concessionLine(step) {
+  const rental = step.rental === 0 ? "Meeting rental waived" : `Meeting rental ${money(step.rental)}`
+  const spent = step.fbActual ? ` · spent ${money(step.fbActual)}` : ""
+  return `F&B minimum ${money(step.fbMin)}${spent} · ${rental}`
+}
+
+function historyVersus(stay, rate) {
+  const signed = bookingEconomics(stay, stay.signedRate)
+  const now = bookingEconomics(stay, rate)
+  if (rate === stay.signedRate) {
+    return `This is the rate that signed. Each dollar the other way is ${money(stay.paidRoomNights)} of profit and ${adrMoney(signed.perDollarAdr)} of hotel ADR.`
+  }
+  const profitDelta = now.profit - signed.profit
+  const moreOrLess = profitDelta < 0 ? "less" : "more"
+  return `${money(rate)} would have been ${money(Math.abs(profitDelta))} ${moreOrLess} profit than the ${money(stay.signedRate)} that signed. Hotel ADR would have been ${adrMoney(now.hotelAdr)} instead of ${adrMoney(signed.hotelAdr)}.`
+}
+
+function historyBlock(deal) {
+  const history = deal.history
+  const stay = selectedStay(deal)
+  const rate = selectedHistoryRate(deal, stay)
+  const economics = bookingEconomics(stay, rate)
+  const switcher = history.stays.length > 1
+    ? `<div class="switch stay-switch" role="group" aria-label="Past meetings">${history.stays
+        .map(
+          (item) =>
+            `<button type="button" data-deal="${esc(deal.id)}" data-stay="${esc(item.id)}" aria-pressed="${item.id === stay.id}">${esc(item.label)}</button>`,
+        )
+        .join("")}</div>`
+    : ""
+  const steps = stay.steps
+    .map(
+      (step) => `
+        <li>
+          <div class="path-top">
+            <span>${esc(step.who)}</span>
+            <b>${esc(step.rateLabel || money(step.rate))}</b>
+          </div>
+          <p>${esc(concessionLine(step))}</p>
+          ${step.detail ? `<p class="quiet">${esc(step.detail)}</p>` : ""}
+        </li>`,
+    )
     .join("")
+  const marks = stay.marks
+    .map((mark) => {
+      const span = stay.sliderMax - stay.sliderMin
+      const left = ((mark.rate - stay.sliderMin) / span) * 100
+      const align = left < 10 ? "start" : left > 90 ? "end" : "mid"
+      return `<span class="h-tick ${align}" style="left:${left}%">${esc(mark.label)} ${money(mark.rate)}</span>`
+    })
+    .join("")
+  const rentalNote = stay.rentalCollected === 0
+    ? "Meeting rental stays waived."
+    : `Meeting rental stays at ${money(stay.rentalCollected)}.`
+
   return `
-    <section class="panel">
+    <section class="panel history">
       <p class="eyebrow">Who you’re replying to</p>
       <h2>${esc(history.title)}</h2>
       <p class="quiet">${esc(history.note)}</p>
-      <div class="table-wrap">
-        <table>
-          <thead><tr>${head}</tr></thead>
-          <tbody>${body}</tbody>
-        </table>
+      ${switcher}
+      <h3 class="path-headline">${esc(stay.headline)}</h3>
+      <ol class="path">${steps}</ol>
+      <p class="insight">${esc(stay.insight)}</p>
+      <div class="rate-lab">
+        <div class="slider-head">
+          <p class="eyebrow">If this rate had been different</p>
+          <p class="slider-readout" data-bind="h-rate">${money(rate)}</p>
+        </div>
+        <label class="sr" for="history-slider">Signed rate</label>
+        <input id="history-slider" type="range" min="${stay.sliderMin}" max="${stay.sliderMax}" step="1" value="${rate}" data-deal="${esc(deal.id)}" data-stay="${esc(stay.id)}" aria-valuetext="${money(rate)}">
+        <div class="h-ticks" aria-hidden="true">${marks}</div>
+        <div class="nets history-nets">
+          <article>
+            <p class="eyebrow">Profit on this booking</p>
+            <p class="money history-money" data-bind="h-profit">${money(economics.profit, { sign: true })}</p>
+          </article>
+          <article>
+            <p class="eyebrow">Hotel ADR those nights</p>
+            <p class="money history-money" data-bind="h-adr">${adrMoney(economics.hotelAdr)}</p>
+          </article>
+        </div>
+        <p data-bind="h-versus">${esc(historyVersus(stay, rate))}</p>
+        <p class="quiet">${esc(stay.sliderNote || "The rooms stay as they were.")} Food profit stays at 30% of the ${money(stay.fbActual)} spent. ${rentalNote} The other ${stay.otherRooms.toLocaleString("en-US")} rooms sold those nights stay at ${adrMoney(stay.otherAdr)}. Only the group rate moves.</p>
       </div>
     </section>`
 }
@@ -298,7 +404,7 @@ function renderTakeOrCounter(deal, replyRate) {
     </section>
     ${deal.floorReason ? `<p class="quiet floor-reason">${esc(deal.floorReason)}</p>` : ""}
     ${nightBlock(deal.nights, deal.nightNote)}
-    ${historyBlock(deal.history)}
+    ${historyBlock(deal)}
     <section class="panel unaided">
       <p class="eyebrow">Without this</p>
       <p>${esc(deal.unaided)}</p>
@@ -397,7 +503,7 @@ function renderVanta(deal) {
       ${second}
     </section>
     ${nightBlock(week.nights, week.nightNote)}
-    ${historyBlock(deal.history)}
+    ${historyBlock(deal)}
     <section class="panel unaided">
       <p class="eyebrow">Without this</p>
       <p>${esc(deal.unaided)}</p>
@@ -420,11 +526,13 @@ function renderVanta(deal) {
     </details>`)
 }
 
-function render() {
+function render(options = {}) {
   const id = currentId()
   if (!id) {
     state.associationRate = 199
     state.vantaWeek = "citywide"
+    state.historyStay = {}
+    state.historyRate = {}
     renderInbox()
     window.scrollTo(0, 0)
     return
@@ -432,6 +540,10 @@ function render() {
   const deal = dealById(id)
   if (deal.id === "vanta") renderVanta(deal)
   else renderTakeOrCounter(deal, deal.id === "association" ? state.associationRate : deal.calc.askRate)
+  if (options.scroll === "history") {
+    document.querySelector(".history")?.scrollIntoView()
+    return
+  }
   window.scrollTo(0, 0)
 }
 
@@ -482,13 +594,48 @@ function paintAssociation() {
   if (slider) slider.setAttribute("aria-valuetext", `${money(rate)}, ${label}`)
 }
 
+function paintHistory(dealId) {
+  const deal = dealById(dealId)
+  const stay = selectedStay(deal)
+  const rate = state.historyRate[dealId]
+  const economics = bookingEconomics(stay, rate)
+  const rateNode = document.querySelector("[data-bind='h-rate']")
+  if (rateNode) rateNode.textContent = money(rate)
+  const profitNode = document.querySelector("[data-bind='h-profit']")
+  if (profitNode) profitNode.textContent = money(economics.profit, { sign: true })
+  const adrNode = document.querySelector("[data-bind='h-adr']")
+  if (adrNode) adrNode.textContent = adrMoney(economics.hotelAdr)
+  const versusNode = document.querySelector("[data-bind='h-versus']")
+  if (versusNode) versusNode.textContent = historyVersus(stay, rate)
+  const slider = document.getElementById("history-slider")
+  if (slider) slider.setAttribute("aria-valuetext", money(rate))
+}
+
 document.addEventListener("input", (event) => {
-  if (event.target.id !== "rate-slider") return
-  state.associationRate = Number(event.target.value)
-  paintAssociation()
+  if (event.target.id === "rate-slider") {
+    state.associationRate = Number(event.target.value)
+    paintAssociation()
+    return
+  }
+  if (event.target.id === "history-slider") {
+    const dealId = event.target.dataset.deal
+    state.historyStay[dealId] = event.target.dataset.stay
+    state.historyRate[dealId] = Number(event.target.value)
+    paintHistory(dealId)
+  }
 })
 
 document.addEventListener("click", async (event) => {
+  const stayButton = event.target.closest("[data-stay]")
+  if (stayButton) {
+    const deal = dealById(stayButton.dataset.deal)
+    const stay = deal.history.stays.find((item) => item.id === stayButton.dataset.stay)
+    state.historyStay[deal.id] = stay.id
+    state.historyRate[deal.id] = stay.signedRate
+    render({ scroll: "history" })
+    document.querySelector(`[data-stay="${stay.id}"]`)?.focus()
+    return
+  }
   const weekButton = event.target.closest("[data-week]")
   if (weekButton) {
     state.vantaWeek = weekButton.dataset.week
