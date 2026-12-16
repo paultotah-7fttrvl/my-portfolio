@@ -13,6 +13,9 @@ function petCareRoutes() {
     if (path === "/totah-pet-care" || path === "/totah-pet-care/") {
       req.url = "/totah-pet-care/index.html"
     }
+    if (path === "/biddesk" || path === "/biddesk/") {
+      req.url = "/biddesk/index.html"
+    }
     next()
   }
 
