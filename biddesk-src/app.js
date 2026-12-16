@@ -219,10 +219,11 @@ function axisLabel(value, yMax) {
   return money(Math.round(value))
 }
 
-function lineChart({ title, solidName, dashedName, categories, solid, dashed, floorAtZero, tips }) {
+function lineChart({ title, solidName, dashedName, categories, solid, dashed, floorAtZero, tips, zeroLabel, note }) {
   const width = 640
-  const height = 168
-  const pad = { l: 52, r: 12, t: 22, b: 32 }
+  const height = 210
+  const pad = { l: 64, r: 16, t: 28, b: 48 }
+  const spoken = (value) => (value === 0 && zeroLabel ? zeroLabel : money(value))
   const all = dashed ? [...solid, ...dashed] : solid
   const { yMin, yMax } = chartScale(all, floorAtZero)
   const innerW = width - pad.l - pad.r
@@ -244,9 +245,9 @@ function lineChart({ title, solidName, dashedName, categories, solid, dashed, fl
   const dotTip = (name, index, value) => {
     if (tips?.[index] && name === solidName) return tips[index]
     if (dashed && name === solidName && Math.abs(solid[index] - dashed[index]) < 0.5) {
-      return `${solidName} ${money(solid[index])} · ${dashedName} ${money(dashed[index])} · ${categories[index]}`
+      return `${solidName} ${spoken(solid[index])} · ${dashedName} ${spoken(dashed[index])} · ${categories[index]}`
     }
-    return `${name} · ${categories[index]} · ${money(value)}`
+    return `${name} · ${categories[index]} · ${spoken(value)}`
   }
   const dots = (values, klass, name, skip) =>
     values
@@ -272,12 +273,9 @@ function lineChart({ title, solidName, dashedName, categories, solid, dashed, fl
       return `<text class="x" x="${x.toFixed(1)}" y="${height - 8}" text-anchor="${anchor}">${esc(label)}</text>`
     })
     .join("")
-  const readout = categories
-    .map((label, index) => `${label} ${axisLabel(solid[index], yMax)}`)
-    .join(", ")
   const described = dashed
-    ? `${title}. ${solidName}: ${solid.map((value, index) => `${categories[index]} ${axisLabel(value, yMax)}`).join(", ")}. ${dashedName}: ${dashed.map((value, index) => `${categories[index]} ${axisLabel(value, yMax)}`).join(", ")}.`
-    : `${title}. ${solid.map((value, index) => `${categories[index]} ${axisLabel(value, yMax)}`).join(", ")}.`
+    ? `${title}. ${solidName}: ${solid.map((value, index) => `${categories[index]} ${spoken(value)}`).join(", ")}. ${dashedName}: ${dashed.map((value, index) => `${categories[index]} ${spoken(value)}`).join(", ")}.`
+    : `${title}. ${solid.map((value, index) => `${categories[index]} ${spoken(value)}`).join(", ")}.`
   const legend = dashed
     ? `<span class="legend"><i class="key solid"></i> ${esc(solidName)} <i class="key dashed"></i> ${esc(dashedName)}</span>`
     : ""
@@ -295,7 +293,7 @@ function lineChart({ title, solidName, dashedName, categories, solid, dashed, fl
         ${dots(solid, "dot solid", solidName)}
         ${labels}
       </svg>
-      <p class="quiet">${esc(solidName)} ${esc(readout)}.</p>
+      ${note ? `<p class="chart-note">${esc(note)}</p>` : ""}
     </figure>`
 }
 
@@ -312,30 +310,48 @@ function yearCharts(stays) {
     ? ` On the same package, the signed rate went from ${money(same[0].signedRate)} to ${money(same[same.length - 1].signedRate)}. A later jump is a different package, not a higher price on the same rooms.`
     : ""
   return `
+    <h3 class="path-headline">Across these meetings</h3>
+    ${sameNote ? `<p class="plain">${esc(sameNote.trim())}</p>` : ""}
     <div class="year-charts">
       ${lineChart({ title: "Rate", solidName: "Signed", dashedName: "First offer", categories, solid: signed, dashed: firstOffer, floorAtZero: false })}
       ${lineChart({ title: "Food and beverage", solidName: "Spent", dashedName: "Minimum", categories, solid: spent, dashed: minimum, floorAtZero: true })}
-      ${lineChart({ title: "Meeting room", solidName: "Collected", dashedName: "First offer", categories, solid: collected, dashed: offeredRental, floorAtZero: true })}
-    </div>
-    <p class="quiet">${esc(`Each chart is one term across these meetings.${sameNote}`)}</p>`
+      ${lineChart({
+        title: "Meeting rental",
+        solidName: "Paid",
+        dashedName: "First offer",
+        categories,
+        solid: collected,
+        dashed: offeredRental,
+        floorAtZero: true,
+        zeroLabel: "waived",
+        note: "Paid is the rental on the signed contract. Waived means the room was complimentary.",
+      })}
+    </div>`
 }
 
-function stepCharts(stay) {
-  const categories = stepLabels(stay.steps)
-  const rates = stepValue(stay.steps, (step) => step.rate)
-  const food = stay.steps.map((step) => step.fbMin)
-  const rental = stay.steps.map((step) => step.rental)
-  const rateTips = stay.steps.map((step, index) =>
-    step.rateLabel && index !== stay.steps.length - 1
-      ? `${categories[index]} · rate stayed ${money(rates[index])}`
-      : `${categories[index]} · ${money(rates[index])}`,
-  )
-  return `
-    <div class="step-charts">
-      ${lineChart({ title: "Rate", solidName: "Rate", categories, solid: rates, dashed: null, floorAtZero: false, tips: rateTips })}
-      ${lineChart({ title: "Food minimum", solidName: "Minimum", categories, solid: food, dashed: null, floorAtZero: true })}
-      ${lineChart({ title: "Meeting rental", solidName: "Rental", categories, solid: rental, dashed: null, floorAtZero: true })}
-    </div>`
+function lifecycle(stay) {
+  const stages = stay.steps
+    .map((step, index) => {
+      const last = index === stay.steps.length - 1
+      const rate = step.rateLabel || money(step.rate)
+      const spent = step.fbActual
+        ? `<div><dt>Food spent</dt><dd>${money(step.fbActual)}</dd></div>`
+        : ""
+      return `
+        <li class="${last ? "signed" : ""}">
+          <p class="life-step">${index + 1}</p>
+          <p class="life-who">${esc(step.who)}</p>
+          <p class="life-rate${step.rateLabel ? " words" : ""}">${esc(rate)}</p>
+          <dl>
+            <div><dt>Food minimum</dt><dd>${money(step.fbMin)}</dd></div>
+            ${spent}
+            <div><dt>Meeting rental</dt><dd>${step.rental === 0 ? "Waived" : money(step.rental)}</dd></div>
+          </dl>
+          ${step.detail ? `<p class="life-detail">${esc(step.detail)}</p>` : ""}
+        </li>`
+    })
+    .join("")
+  return `<ol class="lifecycle">${stages}</ol>`
 }
 
 function historyBlock(deal) {
@@ -381,12 +397,12 @@ function historyBlock(deal) {
     <section class="panel history">
       <p class="eyebrow">Who you’re replying to</p>
       <h2>${esc(history.title)}</h2>
-      ${acrossYears}
-      <p class="quiet">${esc(history.note)}</p>
       ${switcher}
       <h3 class="path-headline">${esc(stay.headline)}</h3>
-      ${stepCharts(stay)}
+      ${lifecycle(stay)}
       <p class="insight">${esc(stay.insight)}</p>
+      ${acrossYears}
+      <p class="plain">${esc(history.note)}</p>
       <details class="rounds">
         <summary>Read the rounds</summary>
         <ol class="path">${steps}</ol>

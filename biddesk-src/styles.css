@@ -497,8 +497,97 @@ th {
   width: 100%;
   height: auto;
   display: block;
-  font-size: 12px;
-  fill: var(--muted);
+  font-size: 16px;
+  fill: var(--ink);
+}
+
+.chart-note, .plain {
+  max-width: 42rem;
+  color: var(--ink);
+  font-size: 1.05rem;
+  line-height: 1.5;
+}
+
+.lifecycle {
+  list-style: none;
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+}
+
+.lifecycle li {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 14px 16px 16px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.lifecycle li.signed { border-color: var(--ink); }
+
+.life-step {
+  display: grid;
+  place-items: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  margin: 0 0 10px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--card);
+  font-size: 0.85rem;
+  font-weight: 650;
+}
+
+.lifecycle li.signed .life-step { background: var(--take); }
+
+.life-who {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.35;
+}
+
+.life-rate {
+  margin: 6px 0 12px;
+  font-family: "Newsreader", Georgia, serif;
+  font-size: 2.6rem;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.life-rate.words {
+  font-family: inherit;
+  font-size: 1.35rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.lifecycle dl { margin: 0; }
+
+.lifecycle dl div { margin-top: 10px; }
+
+.lifecycle dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.lifecycle dd {
+  margin: 2px 0 0;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+
+.life-detail {
+  margin: 12px 0 0;
+  font-size: 0.98rem;
+  line-height: 1.45;
 }
 
 .chart .line {
@@ -573,11 +662,14 @@ details summary {
 .path p { margin: 4px 0 0; }
 
 .insight {
-  margin: 4px 0 0;
-  padding: 12px 14px;
+  max-width: 42rem;
+  margin: 16px 0 0;
+  padding: 14px 16px;
   background: #f3eee6;
   border-radius: 12px;
-  line-height: 1.45;
+  color: var(--ink);
+  font-size: 1.05rem;
+  line-height: 1.5;
 }
 
 .rate-lab {
@@ -647,11 +739,14 @@ summary {
   .top { flex-direction: column; gap: 8px; padding: 14px 16px; }
   main { width: min(1080px, calc(100% - 28px)); }
   .packages, .nets, .calc-grid, .nights { grid-template-columns: 1fr 1fr; }
+  .lifecycle { flex-wrap: wrap; }
+  .lifecycle li { flex: 1 1 calc(50% - 12px); }
   .card { grid-template-columns: 1fr; gap: 10px; }
   .tick.sign, .tick.floor { display: none; }
 }
 
 @media (max-width: 560px) {
   .packages, .nets, .calc-grid, .nights { grid-template-columns: 1fr; }
+  .lifecycle li { flex-basis: 100%; }
   .term { grid-template-columns: 1fr; gap: 2px; }
 }
