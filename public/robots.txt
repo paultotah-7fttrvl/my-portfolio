@@ -1,4 +1,5 @@
 User-agent: *
 Allow: /
+Disallow: /biddesk/
 
 Sitemap: https://paul-totah.com/sitemap.xml

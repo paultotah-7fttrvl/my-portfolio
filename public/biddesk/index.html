@@ -4,31 +4,146 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Bid Desk</title>
-    <meta
-      name="description"
-      content="A sample reply desk for hotel group sales. Three fictional RFPs, with a take, counter, or decline."
-    />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="description" content="Private preview." />
     <link rel="canonical" href="https://paul-totah.com/biddesk/" />
     <meta property="og:title" content="Bid Desk" />
-    <meta
-      property="og:description"
-      content="A sample reply desk for hotel group sales. Three fictional RFPs, with a take, counter, or decline."
-    />
+    <meta property="og:description" content="Private preview." />
     <meta property="og:url" content="https://paul-totah.com/biddesk/" />
     <meta property="og:type" content="website" />
     <link rel="icon" href="/biddesk/favicon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,450;1,6..72,550&family=Outfit:wght@400;520;580;650;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,450;1,6..72,450&family=Outfit:wght@400;580&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="/biddesk/styles.css" />
+    <style>
+      :root { color-scheme: light; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #efeae1;
+        color: #1c1915;
+        font-family: Outfit, "Avenir Next", sans-serif;
+      }
+      form {
+        width: min(420px, calc(100% - 40px));
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-family: Newsreader, Georgia, serif;
+        font-weight: 450;
+        font-style: italic;
+        font-size: 3.2rem;
+        letter-spacing: -0.03em;
+      }
+      p { margin: 0 0 18px; line-height: 1.45; }
+      label { display: block; font-size: 0.85rem; margin-bottom: 6px; }
+      input {
+        width: 100%;
+        box-sizing: border-box;
+        border: 1px solid #e0d6c8;
+        background: #faf7f2;
+        border-radius: 12px;
+        padding: 12px 14px;
+        font: inherit;
+        font-size: 1rem;
+      }
+      button {
+        margin-top: 12px;
+        border: 0;
+        background: #221e1a;
+        color: #f6f1e8;
+        border-radius: 999px;
+        padding: 10px 16px;
+        font: inherit;
+        cursor: pointer;
+      }
+      .err { color: #8d2e2e; min-height: 1.4em; }
+      #app { display: none; }
+    </style>
   </head>
   <body>
+    <form id="gate">
+      <h1>Bid Desk</h1>
+      <p>This preview is private.</p>
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" autofocus />
+      <button type="submit">Continue</button>
+      <p class="err" id="err" role="alert"></p>
+    </form>
     <div id="app"></div>
-    <noscript>Bid Desk needs JavaScript to show the three sample replies.</noscript>
-    <script src="/biddesk/deals.js"></script>
-    <script src="/biddesk/app.js"></script>
+    <script>
+      const SESSION = "biddesk-preview"
+      const encoder = new TextEncoder()
+      const decoder = new TextDecoder()
+
+      function bytes(base64) {
+        const raw = atob(base64)
+        const out = new Uint8Array(raw.length)
+        for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i)
+        return out
+      }
+
+      async function unlock(password) {
+        const packed = await fetch("/biddesk/payload.enc.json", { cache: "no-store" }).then((res) => res.json())
+        const keyMaterial = await crypto.subtle.importKey("raw", encoder.encode(password), "PBKDF2", false, ["deriveKey"])
+        const key = await crypto.subtle.deriveKey(
+          { name: "PBKDF2", salt: bytes(packed.salt), iterations: 120000, hash: "SHA-256" },
+          keyMaterial,
+          { name: "AES-GCM", length: 256 },
+          false,
+          ["decrypt"],
+        )
+        const ciphertext = bytes(packed.data)
+        const tag = bytes(packed.tag)
+        const sealed = new Uint8Array(ciphertext.length + tag.length)
+        sealed.set(ciphertext)
+        sealed.set(tag, ciphertext.length)
+        const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes(packed.iv) }, key, sealed)
+        return JSON.parse(decoder.decode(plain))
+      }
+
+      function show(bundle) {
+        document.getElementById("gate").remove()
+        const style = document.createElement("style")
+        style.textContent = bundle.css
+        document.head.appendChild(style)
+        const app = document.getElementById("app")
+        app.style.display = "block"
+        for (const code of [bundle.deals, bundle.app]) {
+          const script = document.createElement("script")
+          script.textContent = code
+          document.body.appendChild(script)
+        }
+      }
+
+      async function enter(password) {
+        const bundle = await unlock(password)
+        sessionStorage.setItem(SESSION, password)
+        show(bundle)
+      }
+
+      document.getElementById("gate").addEventListener("submit", async (event) => {
+        event.preventDefault()
+        const err = document.getElementById("err")
+        err.textContent = ""
+        const password = document.getElementById("password").value
+        try {
+          await enter(password)
+        } catch {
+          sessionStorage.removeItem(SESSION)
+          err.textContent = "That password doesn’t match."
+        }
+      })
+
+      const saved = sessionStorage.getItem(SESSION)
+      if (saved) {
+        enter(saved).catch(() => sessionStorage.removeItem(SESSION))
+      }
+    </script>
   </body>
 </html>
