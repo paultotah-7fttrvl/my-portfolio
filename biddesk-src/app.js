@@ -3,6 +3,8 @@ const state = {
   vantaWeek: "citywide",
   historyStay: {},
   historyRate: {},
+  showYears: {},
+  panel: {},
 }
 
 const CHECKS = []
@@ -346,7 +348,7 @@ function rentalStage(steps, index) {
   return { label: "Rental", value: "Waived", aside: `Off the ${money(offered)} offer.` }
 }
 
-function lifecycle(stay) {
+function lifecycle(stay, { compact = false } = {}) {
   const stages = stay.steps
     .map((step, index) => {
       const last = index === stay.steps.length - 1
@@ -365,7 +367,7 @@ function lifecycle(stay) {
             ${spent}
             <div><dt>${esc(rental.label)}</dt><dd>${esc(rental.value)}${rental.aside ? `<span class="life-aside">${esc(rental.aside)}</span>` : ""}</dd></div>
           </dl>
-          ${step.detail ? `<p class="life-detail">${esc(step.detail)}</p>` : ""}
+          ${!compact && step.detail ? `<p class="life-detail">${esc(step.detail)}</p>` : ""}
         </li>`
     })
     .join("")
@@ -493,56 +495,256 @@ function shell(title, main) {
     <header class="top">
       <div>
         <p class="wordmark">Bid Desk</p>
-        <p class="hotel">${esc(HOTEL.name)} · ${HOTEL.rooms} rooms · ${esc(HOTEL.city)}</p>
+        <p class="hotel">${esc(HOTEL.name)} · ${esc(HOTEL.city)}</p>
       </div>
       <div class="whoami">
         <p>Riley Okada · Sales manager</p>
-        <p class="sample">Sample hotel. Sample accounts. No live data.</p>
+        <p class="sample">Sample data · not connected to Cvent</p>
       </div>
     </header>
     ${checks}
     <main>${main}</main>`
 }
 
-function renderInbox() {
-  const cards = DEALS.map((deal) => `
-    <li>
-      <a class="card" href="#${deal.id}">
-        <span class="badge ${stanceClass(deal.stance)}">${esc(deal.stance)}</span>
-        <span class="card-copy">
-          <span class="account">${esc(deal.account)}</span>
-          <span class="meeting">${esc(deal.meeting)}</span>
-          <span class="meta">${esc(deal.datesLabel)} · Peak ${deal.peak} · Asked ${money(deal.askedRate)}</span>
-          <span class="reason">${esc(deal.reason)}</span>
-        </span>
-      </a>
-    </li>`).join("")
+function evidenceKind(deal) {
+  return deal.history.stays.length > 1 ? "Account history" : "Comparable only"
+}
 
-  shell("Today’s replies — Bid Desk", `
-    <p class="eyebrow">The Hartwell</p>
-    <h1>Today’s replies</h1>
-    <p class="lede">Look up the planner first. A repeat account shows every meeting already on the books. The badges below are this week’s reply.</p>
+function decisionTone(stance) {
+  if (stance.startsWith("Take")) return "take"
+  if (stance.startsWith("Counter")) return "counter"
+  if (stance.startsWith("Decline")) return "decline"
+  return "review"
+}
+
+function activeWeek(deal) {
+  return deal.weeks ? deal.weeks[state.vantaWeek] : null
+}
+
+function packageAt(deal, rate, fbProfit, displacement) {
+  return packageNet({
+    ...deal.calc,
+    rate,
+    fbProfit,
+    displacement: displacement ?? deal.calc.displacement,
+  })
+}
+
+function workspaceDecision(deal) {
+  const week = activeWeek(deal)
+  if (week) {
+    return {
+      stance: week.noPackage ? "Decline requested dates" : "Take",
+      reason: week.reason,
+      trial: false,
+    }
+  }
+  if (deal.id === "association" && state.associationRate !== 199) {
+    const under = state.associationRate < 185
+    return {
+      stance: under ? "Review required" : "Counter",
+      reason: under
+        ? `Trial rate ${money(state.associationRate)} is under the $185 policy floor. The recommendation stays Counter at $199.`
+        : `Trial rate ${money(state.associationRate)}. ${band(state.associationRate).label}. The recommendation stays Counter at $199.`,
+      trial: true,
+    }
+  }
+  return {
+    stance: deal.stance === "Decline" ? "Decline requested dates" : deal.stance,
+    reason: deal.reason,
+    trial: false,
+  }
+}
+
+function roundTable(stay) {
+  const offered = stay.steps[0].rental
+  const rows = stay.steps
+    .map((step) => {
+      const rate = step.rateLabel || money(step.rate)
+      const rental = step.rental === 0
+        ? (offered ? `Waived, was ${money(offered)}` : "None")
+        : money(step.rental)
+      const food = step.fbActual ? `${money(step.fbMin)} minimum, spent ${money(step.fbActual)}` : money(step.fbMin)
+      return `<tr><th scope="row">${esc(step.who)}</th><td class="num">${esc(rate)}</td><td class="num">${esc(food)}</td><td>${esc(rental)}</td></tr>`
+    })
+    .join("")
+  return `<table class="sheet"><thead><tr><th>Stage</th><th>Rate</th><th>Food</th><th>Meeting rental</th></tr></thead><tbody>${rows}</tbody></table>`
+}
+
+function floorMetric(deal) {
+  if (deal.id === "vanta" && state.vantaWeek === "citywide") {
+    const raw = walkAwayRate({
+      ...deal.calc,
+      fbProfit: deal.calc.askFbProfit,
+      displacement: deal.weeks.citywide.displacement,
+    })
+    const clears = Math.ceil(raw - 1e-9)
+    return `<p class="metric-value">$280</p><p class="metric-note">Illustrative policy floor. Break-even is ${adrMoney(raw)}. A whole-dollar rate that clears it is ${money(clears)}.</p>`
+  }
+  const floor = deal.weeks ? deal.weeks[state.vantaWeek].floor : deal.floor
+  const note = deal.id === "association"
+    ? "Policy floor. This is not the mathematical break-even."
+    : "Policy floor on these dates."
+  return `<p class="metric-value">${money(floor)}</p><p class="metric-note">${note}</p>`
+}
+
+function economicsPanel(deal) {
+  const week = activeWeek(deal)
+  const ask = packageAt(
+    deal,
+    deal.calc.askRate,
+    deal.calc.askFbProfit,
+    week ? week.displacement : deal.calc.displacement,
+  )
+  const recommended = deal.id === "association"
+    ? packageAt(deal, 199, deal.calc.replyFbProfit)
+    : ask
+  const trial = deal.id === "association" && state.associationRate !== 199
+    ? packageAt(deal, state.associationRate, deal.calc.replyFbProfit)
+    : null
+  const displacement = week ? week.displacement : deal.calc.displacement
+  const second = week?.noPackage
+    ? `<article><p class="kicker">No package clears</p><p class="metric-value">${money(Math.round(walkAwayRate({ ...deal.calc, fbProfit: deal.calc.askFbProfit, displacement: deal.weeks.citywide.displacement })))}</p><p class="metric-note">Rounded break-even on the simplified model. See the floor note for the whole-dollar rate that clears it.</p></article>`
+    : `<article><p class="kicker">${deal.id === "meridian" ? "Same package" : "Proposed package"}</p><p class="metric-value">${money(recommended.net, { sign: true })}</p><p class="metric-note">${deal.id === "meridian" ? "The recommendation is their ask." : esc(versusAsk(recommended.net - ask.net))}</p></article>`
+  const trialCard = trial
+    ? `<article><p class="kicker">This trial</p><p class="metric-value">${money(trial.net, { sign: true })}</p><p class="metric-note">Rate ${money(state.associationRate)} with the recommended food terms, not their original ask. At $159 that trial is ${money(packageAt(deal, 159, deal.calc.replyFbProfit).net, { sign: true })}, not the ${money(ask.net, { sign: true })} ask package.</p></article>`
+    : ""
+  return `
+    <div class="impact">
+      <article><p class="kicker">Requested package</p><p class="metric-value">${money(ask.net, { sign: true })}</p><p class="metric-note">Simplified net. Assumed displacement ${money(displacement)}, a fixed sample input, not calculated from the nights below.</p></article>
+      ${second}
+      ${trialCard}
+    </div>`
+}
+
+function packagePanel(deal) {
+  const week = activeWeek(deal)
+  const replyRate = deal.id === "association" ? state.associationRate : deal.calc.askRate
+  const info = deal.id === "association" ? band(replyRate) : null
+  const bandLabel = info ? (replyRate === 199 ? `${info.label} · recommended` : info.label) : ""
+  const slider = deal.id === "association" ? `
+    <div class="slider-head">
+      <p class="kicker">Try a rate</p>
+      <p class="slider-readout" data-bind="slider-readout">${money(replyRate)}</p>
+    </div>
+    <label class="sr" for="rate-slider">Reply rate</label>
+    <input id="rate-slider" type="range" min="159" max="230" step="1" value="${replyRate}" aria-valuetext="${esc(money(replyRate))}, ${esc(bandLabel)}">
+    <p class="band" data-bind="band" data-tone="${info.tone}">${esc(bandLabel)}</p>
+    <p class="metric-note">The slider changes the rate only. Food, space, attrition, and cutoff stay on the recommended package. This trial is not their original $159 ask.</p>
+    <button type="button" class="ghost" data-reset-rate>Reset to $199</button>` : ""
+  const nights = week ? week.nights : deal.nights
+  const note = week ? week.nightNote : deal.nightNote
+  const replyCard = week?.noPackage
+    ? `<article class="panel"><p class="kicker">Proposed package</p><p>No package clears these dates. Offer May 12–15 at $249.</p></article>`
+    : `<article class="panel"><p class="kicker">${deal.id === "meridian" || week ? "Proposed package" : "Recommended package"}</p>${termRows(deal.replyTerms || deal.askTerms, { bindRate: deal.id === "association" })}</article>`
+  return `
+    ${slider}
+    <div class="split">
+      <article class="panel"><p class="kicker">Requested package</p>${termRows(deal.askTerms)}</article>
+      ${replyCard}
+    </div>
+    ${deal.floorReason ? `<p class="metric-note">${esc(deal.floorReason)}</p>` : ""}
+    ${nightBlock(nights, note)}`
+}
+
+function draftPanel(deal) {
+  const week = activeWeek(deal)
+  const rate = state.associationRate
+  const draft = deal.id === "association" ? associationDraft(rate) : (week ? week.draft : deal.draft)
+  const under = deal.id === "association" && rate < 185
+  const trial = deal.id === "association" && rate !== 199
+  const note = under
+    ? "Not ready to send. This trial is under the $185 policy floor. The recommendation is still $199."
+    : trial
+      ? "Trial only. The recommended rate is still $199. This draft follows the slider."
+      : "Draft only. Copy it. Nothing is sent from here, and dates are not held."
+  return `
+    <div class="draft-head">
+      <p class="kicker">Reply draft</p>
+      <button type="button" data-copy>Copy reply draft</button>
+    </div>
+    <p class="metric-note" data-bind="draft-note">${esc(note)}</p>
+    <pre class="draft" data-bind="draft">${esc(draft)}</pre>`
+}
+
+function renderInbox() {
+  const rows = DEALS.map((deal) => `
+    <tr>
+      <td data-label="Account"><a href="#${deal.id}"><span class="row-name">${esc(deal.account)}</span><span class="row-meta">${esc(deal.meeting)} · ${esc(deal.planner)}</span></a></td>
+      <td data-label="Dates">${esc(deal.datesLabel)}</td>
+      <td data-label="Rooms">Peak ${deal.peak}</td>
+      <td data-label="Asked">${money(deal.askedRate)}</td>
+      <td data-label="Likely to sign">${esc(deal.history.sign.range)}</td>
+      <td data-label="Condition">${esc(deal.history.sign.listNote)}</td>
+      <td data-label="Evidence">${esc(evidenceKind(deal))}</td>
+    </tr>`).join("")
+
+  shell("Group RFPs — Bid Desk", `
+    <p class="kicker">Where will they sign?</p>
+    <h1>Group RFPs</h1>
     <form id="find-form" class="find" role="search">
       <label for="find">Planner or account</label>
       <input id="find" type="search" placeholder="Dana Okonkwo or Meridian" autocomplete="off">
     </form>
     <ul class="find-results" id="find-results"></ul>
-    <ul class="inbox">${cards}</ul>`)
+    <div class="table-wrap">
+      <table class="pipeline">
+        <thead><tr><th>Account</th><th>Dates</th><th>Rooms</th><th>Asked</th><th>Likely to sign</th><th>Condition</th><th>Evidence</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`)
 }
 
-function renderLook(deal) {
-  const repeat = deal.history.stays.length > 1
-  const count = deal.history.stays.length
-  shell(`${deal.planner} — Bid Desk`, `
-    <a class="back" href="#inbox">Today’s replies</a>
-    <p class="eyebrow">${repeat ? "Repeat business" : "No history at this hotel"}</p>
-    <h1>${esc(deal.planner)}</h1>
-    <p class="lede">${esc(deal.account)} · ${esc(deal.plannerType)}</p>
-    <p class="quiet">${repeat
-      ? `${count} meetings already on the books at the Hartwell, under this planner. The lines are those contracts, not a forecast.`
-      : `Nothing on the books here for ${esc(deal.planner)}. The lines below are the closest comparable, and they are labeled as such.`}</p>
-    ${historyBlock(deal)}
-    <p class="this-week"><a href="#${deal.id}">This week’s RFP · ${esc(deal.datesLabel)} · Ask ${money(deal.askedRate)} · ${esc(deal.stance)}</a></p>`)
+function renderWorkspace(deal) {
+  const sign = deal.history.sign
+  const decision = workspaceDecision(deal)
+  const stay = selectedStay(deal)
+  const tone = decisionTone(decision.stance)
+  const panel = state.panel[deal.id] || "overview"
+  const week = activeWeek(deal)
+  const dates = week ? week.datesLabel : deal.datesLabel
+  const switcher = deal.history.stays.length > 1
+    ? `<div class="switch stay-switch" role="group" aria-label="Past meetings">${deal.history.stays
+        .map((item) => `<button type="button" data-deal="${esc(deal.id)}" data-stay="${esc(item.id)}" aria-pressed="${item.id === stay.id}">${esc(item.label)}</button>`)
+        .join("")}</div>`
+    : ""
+  const dateSwitch = deal.weeks
+    ? `<div class="switch" role="group" aria-label="Dates"><button type="button" data-week="citywide" aria-pressed="${state.vantaWeek === "citywide"}">May 5–8</button><button type="button" data-week="later" aria-pressed="${state.vantaWeek === "later"}">May 12–15</button></div>`
+    : ""
+  const tabs = ["overview", "history", "package", "draft"]
+    .map((id) => {
+      const label = { overview: "Overview", history: "Negotiation history", package: "Package and economics", draft: "Reply draft" }[id]
+      return `<button type="button" data-panel="${id}" data-deal="${esc(deal.id)}" aria-selected="${panel === id}">${label}</button>`
+    })
+    .join("")
+  const historyPane = panel === "history"
+    ? `${switcher}${lifecycle(stay)}${deal.history.stays.length > 1 ? yearCharts(deal.history.stays) : ""}<p class="metric-note">${esc(deal.history.note)}</p>`
+    : ""
+  const body = {
+    overview: `<div class="split"><section><p class="kicker">Buying behavior · ${esc(evidenceKind(deal))}</p><p>${esc(sign.line)}</p><p class="metric-note">${esc(sign.basis)}</p>${switcher}<p class="kicker section-label">${esc(stay.headline)}</p>${deal.history.stays.length > 1 ? "" : `<p class="metric-note">This table is a comparable booking, not this RFP.</p>`}${roundTable(stay)}</section><section><p class="kicker">Hotel commercial impact</p>${economicsPanel(deal)}</section></div>`,
+    history: historyPane,
+    package: packagePanel(deal),
+    draft: draftPanel(deal),
+  }[panel]
+
+  shell(`${deal.account} — Bid Desk`, `
+    <a class="back" href="#inbox">All group RFPs</a>
+    <div class="deal-head">
+      <div>
+        <h1>${esc(deal.account)}</h1>
+        <p class="subhead">${esc(deal.planner)} · ${esc(deal.plannerType)} · ${esc(dates)} · ${esc(deal.blockNote || deal.meeting)}</p>
+      </div>
+      ${dateSwitch}
+    </div>
+    <div class="metrics">
+      <article><p class="kicker">Requested</p><p class="metric-value">${money(deal.askedRate)}</p></article>
+      <article><p class="kicker">Likely to sign</p><p class="metric-value">${esc(sign.range)}</p><p class="metric-note">${esc(evidenceKind(deal))}. ${esc(sign.listNote)}</p></article>
+      <article><p class="kicker">Hotel hurdle</p>${floorMetric(deal)}</article>
+      <article class="decision tone-${tone}" data-bind="decision"><p class="kicker">Recommendation</p><p class="metric-value" data-bind="decision-stance">${esc(decision.stance)}</p></article>
+    </div>
+    <p class="rec" data-bind="decision-reason">${esc(decision.reason)}</p>
+    <div class="tabs" role="tablist">${tabs}</div>
+    <div class="pane">${body}</div>`)
 }
 
 function renderTakeOrCounter(deal, replyRate) {
@@ -748,35 +950,32 @@ function renderVanta(deal) {
 
 function render(options = {}) {
   const lookId = currentLookId()
-  if (lookId) {
-    renderLook(dealById(lookId))
-    if (options.scroll === "keep") return
-    if (options.scroll === "history") {
-      document.querySelector(".history")?.scrollIntoView()
+  const id = lookId || currentId()
+  const raw = location.hash.replace(/^#/, "")
+  if (!id) {
+    if (raw && raw !== "inbox") {
+      shell("Not found — Bid Desk", `<p>No group RFP matches this link.</p><p><a class="back" href="#inbox">All group RFPs</a></p>`)
       return
     }
-    window.scrollTo(0, 0)
-    return
-  }
-  const id = currentId()
-  if (!id) {
-    state.associationRate = 199
-    state.vantaWeek = "citywide"
-    state.historyStay = {}
-    state.historyRate = {}
     renderInbox()
-    window.scrollTo(0, 0)
+    if (options.scroll !== "keep") window.scrollTo(0, 0)
     return
   }
-  const deal = dealById(id)
-  if (deal.id === "vanta") renderVanta(deal)
-  else renderTakeOrCounter(deal, deal.id === "association" ? state.associationRate : deal.calc.askRate)
+  renderWorkspace(dealById(id))
   if (options.scroll === "keep") return
-  if (options.scroll === "history") {
-    document.querySelector(".history")?.scrollIntoView()
-    return
-  }
   window.scrollTo(0, 0)
+}
+
+function paintDecision(deal) {
+  const decision = workspaceDecision(deal)
+  const node = document.querySelector("[data-bind='decision']")
+  if (node) {
+    node.className = `decision tone-${decisionTone(decision.stance)}`
+    const stance = node.querySelector("[data-bind='decision-stance']")
+    if (stance) stance.textContent = decision.stance
+  }
+  const reason = document.querySelector("[data-bind='decision-reason']")
+  if (reason) reason.textContent = decision.reason
 }
 
 function paintAssociation() {
@@ -807,8 +1006,10 @@ function paintAssociation() {
   const noteNode = document.querySelector("[data-bind='draft-note']")
   if (noteNode) {
     noteNode.textContent = rate === 199
-      ? "This is the reply to send."
-      : "The recommended rate is still $199. This draft follows the slider."
+      ? "Draft only. Copy it. Nothing is sent from here."
+      : rate < 185
+        ? "Not ready to send. This trial is under the $185 policy floor. The recommendation is still $199."
+        : "Trial only. The recommended rate is still $199. This draft follows the slider."
   }
   const draftNode = document.querySelector("[data-bind='draft']")
   if (draftNode) draftNode.textContent = associationDraft(rate)
@@ -822,6 +1023,7 @@ function paintAssociation() {
   if (calcNet) calcNet.textContent = money(reply.net, { sign: true })
   const readout = document.querySelector("[data-bind='slider-readout']")
   if (readout) readout.textContent = money(rate)
+  paintDecision(deal)
   const slider = document.getElementById("rate-slider")
   if (slider) slider.setAttribute("aria-valuetext", `${money(rate)}, ${label}`)
 }
@@ -857,11 +1059,7 @@ function paintSearch(query) {
   list.innerHTML = matches.length
     ? matches
         .map((deal) => {
-          const count = deal.history.stays.length
-          const line = count > 1
-            ? `Repeat. ${count} meetings on the books at the Hartwell.`
-            : "No meetings on the books here. One comparable."
-          return `<li><a href="#look-${deal.id}"><span class="account">${esc(deal.planner)}</span><span class="meeting">${esc(deal.account)}</span><span class="reason">${esc(line)}</span></a></li>`
+          return `<li><a class="row" href="#look-${deal.id}"><span><span class="row-name">${esc(deal.planner)}</span><span class="row-meta">${esc(deal.account)}</span></span><span class="row-sign"><span>${esc(deal.history.sign.range)}</span><span class="row-meta">${esc(deal.history.sign.listNote)}</span></span></a></li>`
         })
         .join("")
     : `<li class="quiet">No planner or account matches.</li>`
@@ -945,6 +1143,24 @@ document.addEventListener("input", (event) => {
 })
 
 document.addEventListener("click", async (event) => {
+  const yearsButton = event.target.closest("[data-years]")
+  if (yearsButton) {
+    const id = yearsButton.dataset.years
+    state.showYears[id] = !state.showYears[id]
+    render({ scroll: "keep" })
+    return
+  }
+  if (event.target.closest("[data-reset-rate]")) {
+    state.associationRate = 199
+    render({ scroll: "keep" })
+    return
+  }
+  const panelButton = event.target.closest("[data-panel]")
+  if (panelButton) {
+    state.panel[panelButton.dataset.deal] = panelButton.dataset.panel
+    render({ scroll: "keep" })
+    return
+  }
   const stayButton = event.target.closest("[data-stay]")
   if (stayButton) {
     const deal = dealById(stayButton.dataset.deal)
