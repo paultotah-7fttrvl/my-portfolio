@@ -118,11 +118,23 @@
       }
       #app { display: none; }
       @media (max-width: 760px) {
+        body:has(#landing) { overflow: auto; }
+        #landing,
+        #landing .hero-frame {
+          height: auto;
+          min-height: 100dvh;
+          overflow: visible;
+        }
+        #landing .hero-art {
+          width: 100%;
+          height: auto;
+          object-fit: contain;
+          object-position: center top;
+        }
         #landing .login-panel {
-          right: 12px;
-          bottom: 12px;
-          left: 12px;
+          position: static;
           width: auto;
+          margin: 16px 12px 24px;
         }
       }
     </style>

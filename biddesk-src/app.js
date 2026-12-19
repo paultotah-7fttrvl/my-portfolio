@@ -525,11 +525,18 @@ function evidenceKind(deal) {
   return deal.history.stays.length > 1 ? "Account history" : "Exploratory · comparable only"
 }
 
+function shortAccount(deal) {
+  if (deal.id === "association") return "Association"
+  if (deal.id === "vanta") return "Vanta"
+  if (deal.id === "meridian") return "Meridian"
+  return deal.account
+}
+
 function rfpRail(current) {
   const rail = DEALS.map((item) => {
     const itemDecision = systemDecision(item)
     const itemTone = decisionTone(itemDecision.stance)
-    return `<a class="rail-item" href="#${item.id}" data-search="${esc(`${item.account} ${item.planner}`.toLowerCase())}" aria-current="${item.id === current ? "page" : "false"}"><span class="rail-account">${esc(item.account)}</span><span class="rail-meta">${esc(item.planner)} · ${esc(item.datesLabel)} · ${money(item.askedRate)}</span><span class="stance-chip tone-${itemTone}">${esc(itemDecision.stance)}</span></a>`
+    return `<a class="rail-item" href="#${item.id}" data-search="${esc(`${item.account} ${item.planner}`.toLowerCase())}" aria-current="${item.id === current ? "page" : "false"}"><span class="rail-account">${esc(item.account)}</span><span class="rail-short">${esc(shortAccount(item))}</span><span class="rail-meta">${esc(item.planner)} · ${esc(item.datesLabel)} · ${money(item.askedRate)}</span><span class="stance-chip stance-full tone-${itemTone}">${esc(itemDecision.stance)}</span><span class="stance-chip stance-short tone-${itemTone}">${esc(decisionHeading(itemDecision.stance) === "Decline requested dates" ? "Decline" : decisionHeading(itemDecision.stance))}</span></a>`
   }).join("")
   return `
     <aside class="rail" aria-label="Group RFPs">
@@ -1139,7 +1146,7 @@ function compareTable(asked, recommended, yours) {
   const body = rows.map(([label, field]) => {
     const tip = tipFor(label, field)
     return `
-    <tr class="${field === "net" ? "net-row" : ""}"><th scope="row">${label}</th><td class="num chart-hit" tabindex="0" data-tip="${tipAttr(tip)}">${moneyCell(asked, field)}</td><td class="num rec-col chart-hit" tabindex="0" data-tip="${tipAttr(tip)}">${moneyCell(recommended, field)}</td><td class="num chart-hit" tabindex="0" data-tip="${tipAttr(tip)}" data-bind="yours-${field}" data-tip-field="${field}" data-tip-label="${esc(label)}">${moneyCell(yours, field)}</td></tr>`
+    <tr class="${field === "net" ? "net-row" : ""}"><th scope="row">${label}</th><td class="num chart-hit" tabindex="0" data-label="Requested" data-tip="${tipAttr(tip)}">${moneyCell(asked, field)}</td><td class="num rec-col chart-hit" tabindex="0" data-label="Recommended" data-tip="${tipAttr(tip)}">${moneyCell(recommended, field)}</td><td class="num chart-hit" tabindex="0" data-label="Your scenario" data-tip="${tipAttr(tip)}" data-bind="yours-${field}" data-tip-field="${field}" data-tip-label="${esc(label)}">${moneyCell(yours, field)}</td></tr>`
   }).join("")
   return `
     <div class="table-wrap"><table class="sheet compare">
@@ -1182,7 +1189,7 @@ function renderWorkspace(deal) {
     ? `<details class="daily"><summary>Daily view for ${esc(dates)}</summary>
         <div class="table-wrap"><table class="sheet">
           <thead><tr><th>Date</th><th>Block</th><th>Forecast occ.</th><th>On the books occ.</th><th>Transient rooms</th><th>OTB group ADR</th><th>Budget ADR</th><th>Standard open</th><th>Suite open</th><th>Sample BAR</th></tr></thead>
-          <tbody>${rows.map((row) => `<tr><th scope="row">${esc(row.date)}</th><td class="num">${row.block}</td><td class="num">${pct(row.forecastOcc)}</td><td class="num">${pct(row.otbOcc)}</td><td class="num">${row.transient}</td><td class="num">${money(row.otbGroupAdr)}</td><td class="num">${money(row.budgetAdr)}</td><td class="num">${row.standardOpen}</td><td class="num">${row.suiteOpen}</td><td class="num">${money(row.bar)}</td></tr>`).join("")}</tbody>
+          <tbody>${rows.map((row) => `<tr><th scope="row">${esc(row.date)}</th><td class="num" data-label="Block">${row.block}</td><td class="num" data-label="Forecast occ.">${pct(row.forecastOcc)}</td><td class="num" data-label="On the books occ.">${pct(row.otbOcc)}</td><td class="num" data-label="Transient rooms">${row.transient}</td><td class="num" data-label="OTB group ADR">${money(row.otbGroupAdr)}</td><td class="num" data-label="Budget ADR">${money(row.budgetAdr)}</td><td class="num" data-label="Standard open">${row.standardOpen}</td><td class="num" data-label="Suite open">${row.suiteOpen}</td><td class="num" data-label="Sample BAR">${money(row.bar)}</td></tr>`).join("")}</tbody>
         </table></div>
         <p class="metric-note">Occupancy aggregates above are room-night-weighted across these nights. ADR aggregates weight budget ADR by the requested block and on-the-books group ADR by on-the-books group rooms. Open rooms are an illustrative split, not an inventory extract.</p>
       </details>`
