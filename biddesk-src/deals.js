@@ -59,6 +59,12 @@ const DEALS = [
       ["Thu Feb 11", "20 rooms", "55% full", "$200"],
     ],
     nightNote: "Forecast plus this block stays under 312 rooms. Displacement is $0. These rooms would have sat empty.",
+    demand: [
+      { otbOcc: 0.46, otbGroupRooms: 90, otbGroupAdr: 192, budgetAdr: 180, transient: 92, standardOpen: 114, suiteOpen: 17 },
+      { otbOcc: 0.51, otbGroupRooms: 110, otbGroupAdr: 204, budgetAdr: 188, transient: 90, standardOpen: 98, suiteOpen: 14 },
+      { otbOcc: 0.5, otbGroupRooms: 100, otbGroupAdr: 201, budgetAdr: 188, transient: 96, standardOpen: 102, suiteOpen: 13 },
+      { otbOcc: 0.42, otbGroupRooms: 40, otbGroupAdr: 188, budgetAdr: 176, transient: 91, standardOpen: 124, suiteOpen: 16 },
+    ],
     history: {
       sign: {
         range: "$189–$195",
@@ -228,7 +234,13 @@ const DEALS = [
       ["Sun Apr 18", "90 rooms", "70% full", "$210"],
       ["Mon Apr 19", "30 rooms", "60% full", "$180"],
     ],
-    nightNote: "Thursday and Friday are the nights that displace transient. Displacement in the net is $17,300. Saturday and Sunday do not.",
+    nightNote: "Friday and Saturday are the nights described as displacing transient. Displacement in the net is a stored $17,300, not a sum of daily rows.",
+    demand: [
+      { otbOcc: 0.7, otbGroupRooms: 160, otbGroupAdr: 230, budgetAdr: 215, transient: 84, standardOpen: 58, suiteOpen: 10 },
+      { otbOcc: 0.76, otbGroupRooms: 180, otbGroupAdr: 248, budgetAdr: 225, transient: 82, standardOpen: 42, suiteOpen: 8 },
+      { otbOcc: 0.62, otbGroupRooms: 120, otbGroupAdr: 214, budgetAdr: 205, transient: 98, standardOpen: 80, suiteOpen: 14 },
+      { otbOcc: 0.52, otbGroupRooms: 70, otbGroupAdr: 188, budgetAdr: 190, transient: 92, standardOpen: 110, suiteOpen: 15 },
+    ],
     history: {
       sign: {
         range: "Around $201",
@@ -319,7 +331,14 @@ const DEALS = [
           ["Fri May 7", "110 rooms", "97% full", "$420"],
           ["Sat May 8", "40 rooms", "90% full", "$300"],
         ],
-        nightNote: "A citywide is in town. Displacement in the net is $84,400. Almost every group room takes a transient room.",
+        nightNote: "A citywide is in town. Displacement in the net is a stored $84,400, not a sum of daily rows.",
+        citywideEvent: "Citywide in house",
+        demand: [
+          { otbOcc: 0.88, otbGroupRooms: 140, otbGroupAdr: 290, budgetAdr: 255, transient: 153, standardOpen: 16, suiteOpen: 3 },
+          { otbOcc: 0.91, otbGroupRooms: 160, otbGroupAdr: 340, budgetAdr: 270, transient: 143, standardOpen: 8, suiteOpen: 1 },
+          { otbOcc: 0.9, otbGroupRooms: 150, otbGroupAdr: 330, budgetAdr: 268, transient: 153, standardOpen: 8, suiteOpen: 1 },
+          { otbOcc: 0.84, otbGroupRooms: 90, otbGroupAdr: 260, budgetAdr: 240, transient: 172, standardOpen: 26, suiteOpen: 5 },
+        ],
         draft: "Priya,\n\nWe can’t take May 5–8 at a group rate. A citywide is in the hotel that week.\n\nWe can offer the same program May 12–15 at $249, with a 20% attrition allowance, a $12,000 food and beverage minimum, meeting space waived, and one complimentary room per 40.\n\nRiley Okada\nSales Manager, The Hartwell",
       },
       later: {

@@ -10,31 +10,24 @@ const NAV_LINKS = [
 
 const CASE_STUDIES = [
   {
-    id: "household-fit",
-    eyebrow: "Independent concept",
-    title: "Household Fit: Rethinking Pet Sitter Search",
-    meta: ["Marketplace & Search Experience", "Interactive prototype"],
+    id: "bid-desk",
+    eyebrow: "Interactive prototype",
+    title: "Bid Desk",
+    meta: ["Negotiation Intelligence for Hotel Group Sales", "Interactive prototype | Product discovery"],
     problem:
-      "A high rating says a sitter is generally well regarded. It says less about whether that home fits a particular pet: who else lives there, how the dogs play, and what the owner still needs to confirm.",
+      "What if hotel sales managers could understand how a customer buys before deciding how to sell to them? Bid Desk combines historical negotiation behavior with revenue management intelligence to help sales managers determine what a customer is likely to accept, evaluate the commercial impact of the business and make more informed decisions when responding to group RFPs.",
     approach:
-      "I treated search as a household-fit problem and built an interactive prototype around a real pet and six fictional sitters. Returning owners can confirm, correct, or dismiss what past stays suggest before it changes the order of results. Someone with little history still gets eligible homes, plus one optional question. Two sitters can be compared, with the gaps named, before anyone is contacted. I also set success metrics, an A/B test plan, and the sample size for a future experiment. Those figures are planning assumptions.",
+      "Hotel sales and revenue management professionals can explore the prototype and share what is missing, or what would change how they respond to a group RFP. The interactive prototype is password protected.",
     outcome:
-      "The prototype is something you can click through: search, comparison, and a simulated contact. It does not book a stay, and it does not claim a measured lift.",
-    disclaimer:
-      "This is an independent product exploration. It is not affiliated with or endorsed by Totah Pet Care. The sitters, pets, and results in the prototype are fictional.",
-    link: "/totah-pet-care/",
-    linkLabel: "Explore Live Prototype",
-    prominent: true,
-    image: "/rover-search.png",
-    imageAlt: "Household Fit search results showing homes that can take Milo, with a short reason for each match",
+      "A clickable commercial workspace for three fictional group RFPs. It is a product-discovery tool, not a validated prediction, and it is not connected to live hotel systems.",
+    link: "/biddesk/",
+    linkLabel: "Explore Prototype",
+    image: "/biddesk-hero.png",
+    imageAlt: "Bid Desk landing page with the headline Know how they buy. Know what to offer. and illustrative uplift figures",
     images: [
       {
-        src: "/rover-search.png",
-        alt: "Household Fit search results showing homes that can take Milo, with a short reason for each match",
-      },
-      {
-        src: "/rover-compare.png",
-        alt: "Help Me Choose comparison of two fictional sitters, including play style, price, and what is still unknown",
+        src: "/biddesk-hero.png",
+        alt: "Bid Desk landing page with the headline Know how they buy. Know what to offer. and illustrative uplift figures",
       },
     ],
   },
@@ -97,6 +90,35 @@ const CASE_STUDIES = [
       {
         src: "/seven-feet-planning.png",
         alt: "Seven Feet Travel planning page showing the transparent fee structure for hotels, cruises, and custom itineraries",
+      },
+    ],
+  },
+  {
+    id: "household-fit",
+    eyebrow: "Independent concept",
+    title: "Household Fit: Rethinking Pet Sitter Search",
+    meta: ["Marketplace & Search Experience", "Interactive prototype"],
+    problem:
+      "A high rating says a sitter is generally well regarded. It says less about whether that home fits a particular pet: who else lives there, how the dogs play, and what the owner still needs to confirm.",
+    approach:
+      "I treated search as a household-fit problem and built an interactive prototype around a real pet and six fictional sitters. Returning owners can confirm, correct, or dismiss what past stays suggest before it changes the order of results. Someone with little history still gets eligible homes, plus one optional question. Two sitters can be compared, with the gaps named, before anyone is contacted. I also set success metrics, an A/B test plan, and the sample size for a future experiment. Those figures are planning assumptions.",
+    outcome:
+      "The prototype is something you can click through: search, comparison, and a simulated contact. It does not book a stay, and it does not claim a measured lift.",
+    disclaimer:
+      "This is an independent product exploration. It is not affiliated with or endorsed by Totah Pet Care. The sitters, pets, and results in the prototype are fictional.",
+    link: "/totah-pet-care/",
+    linkLabel: "Explore Live Prototype",
+    prominent: true,
+    image: "/rover-search.png",
+    imageAlt: "Household Fit search results showing homes that can take Milo, with a short reason for each match",
+    images: [
+      {
+        src: "/rover-search.png",
+        alt: "Household Fit search results showing homes that can take Milo, with a short reason for each match",
+      },
+      {
+        src: "/rover-compare.png",
+        alt: "Help Me Choose comparison of two fictional sitters, including play style, price, and what is still unknown",
       },
     ],
   },
@@ -234,7 +256,11 @@ function CaseStudy({ study, index }) {
               {study.linkLabel}
             </a>
           ) : (
-            <a className="case-link" href={study.link} target="_blank" rel="noreferrer">
+            <a
+              className="case-link"
+              href={study.link}
+              {...(/^https?:/i.test(study.link) ? { target: "_blank", rel: "noreferrer" } : {})}
+            >
               {study.linkLabel} →
             </a>
           ))}
@@ -311,9 +337,9 @@ export default function App() {
             <p className="eyebrow">Selected work</p>
             <h2>Product thinking in practice.</h2>
             <p>
-              An independent search concept, a live rate prototype, and the
-              travel business I run. Each one starts with a customer problem
-              and a chance to see whether the idea holds up.
+              A hotel group-sales prototype, a live rate scanner, the travel
+              business I run, and an independent search concept. Each one starts
+              with a customer problem and a chance to see whether the idea holds up.
             </p>
           </div>
           <div className="case-list">

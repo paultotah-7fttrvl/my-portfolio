@@ -12,6 +12,7 @@ dist
 dist-ssr
 *.local
 .biddesk-password
+.biddesk-web3forms
 
 # Editor directories and files
 .vscode/*

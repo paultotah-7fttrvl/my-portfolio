@@ -5,6 +5,17 @@ const state = {
   historyRate: {},
   showYears: {},
   panel: {},
+  scenario: {},
+  drafts: {},
+  draftDirty: {},
+  feedbackOpen: false,
+  feedback: {},
+  feedbackStatus: "",
+}
+try {
+  state.feedback = JSON.parse(sessionStorage.getItem("biddesk-feedback") || "{}") || {}
+} catch {
+  state.feedback = {}
 }
 
 const CHECKS = []
@@ -488,6 +499,7 @@ function calcLines(title, result, spendNote) {
 
 function shell(title, main) {
   document.title = title
+  document.getElementById("app").classList.toggle("feedback-open", state.feedbackOpen)
   const checks = CHECKS.length
     ? `<p class="checks">${CHECKS.map(esc).join("<br>")}</p>`
     : ""
@@ -500,8 +512,11 @@ function shell(title, main) {
       <div class="whoami">
         <p>Riley Okada · Sales manager</p>
         <p class="sample">Sample data · not connected to Cvent</p>
+        <a class="about-link" href="#about"${location.hash.replace(/^#/, "") === "about" ? ' aria-current="page"' : ""}>About Bid Desk</a>
+        <button type="button" class="feedback-launch" data-feedback aria-expanded="${state.feedbackOpen}">Feedback</button>
       </div>
     </header>
+    ${feedbackPanel()}
     ${checks}
     <main>${main}</main>`
 }
@@ -695,56 +710,532 @@ function renderInbox() {
     </div>`)
 }
 
+const WEB3FORMS_ACCESS_KEY = "__WEB3FORMS_ACCESS_KEY__"
+
+const FEEDBACK_QUESTIONS = [
+  ["change", "Would this information change how you respond to an RFP?"],
+  ["missing", "What information is missing that would influence your decision?"],
+  ["disagree", "What would cause you to disagree with the recommendation?"],
+  ["involve", "Where would revenue management or leadership need to be involved?"],
+]
+
+function feedbackText(notes) {
+  return FEEDBACK_QUESTIONS.map(([id, label]) => `${label}\n${notes[id] || ""}`).join("\n\n")
+}
+
+function feedbackStatusText() {
+  if (state.feedbackStatus === "sending") return "Sending…"
+  if (state.feedbackStatus === "sent") return "Sent to Paul Totah."
+  if (state.feedbackStatus === "empty") return "Write at least one answer before submitting."
+  if (state.feedbackStatus === "error") return "The notes were not sent. Try again, or copy them."
+  return ""
+}
+
+function feedbackPanel() {
+  const notes = state.feedback || {}
+  const field = ([id, label]) => `
+    <label class="feedback-q" for="fb-${id}">${label}
+      <textarea id="fb-${id}" name="${id}" data-feedback-field="${id}">${esc(notes[id] || "")}</textarea>
+    </label>`
+  const sending = state.feedbackStatus === "sending"
+  return `
+    <aside class="feedback-panel" ${state.feedbackOpen ? "" : "hidden"} aria-label="Prototype feedback">
+      <div class="feedback-head">
+        <h2>Feedback</h2>
+        <button type="button" class="ghost" data-feedback>Close</button>
+      </div>
+      <p class="metric-note">Submit emails these answers to Paul Totah.</p>
+      <form data-feedback-form>
+        <label class="feedback-honey" aria-hidden="true">Leave this blank
+          <input type="text" name="botcheck" tabindex="-1" autocomplete="off">
+        </label>
+        ${FEEDBACK_QUESTIONS.map(field).join("")}
+        <div class="feedback-actions">
+          <button type="submit"${sending ? " disabled" : ""}>Submit feedback</button>
+          <button type="button" class="ghost" data-copy-feedback>Copy feedback</button>
+        </div>
+        <p class="feedback-status" role="status">${esc(feedbackStatusText())}</p>
+      </form>
+    </aside>`
+}
+
+async function submitFeedback() {
+  const notes = state.feedback || {}
+  const answered = FEEDBACK_QUESTIONS.some(([id]) => String(notes[id] || "").trim())
+  if (!answered) {
+    state.feedbackStatus = "empty"
+    render({ scroll: "keep" })
+    return
+  }
+  state.feedbackStatus = "sending"
+  render({ scroll: "keep" })
+  const page = location.hash.replace(/^#/, "") || "inbox"
+  const payload = {
+    access_key: WEB3FORMS_ACCESS_KEY,
+    subject: "Bid Desk feedback",
+    from_name: "Bid Desk",
+    page: `https://www.paul-totah.com/biddesk/#${page}`,
+  }
+  FEEDBACK_QUESTIONS.forEach(([id, label]) => {
+    payload[label] = String(notes[id] || "").trim()
+  })
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), 20000)
+  try {
+    if (!WEB3FORMS_ACCESS_KEY || WEB3FORMS_ACCESS_KEY.length < 8) {
+      throw new Error("Feedback is not connected")
+    }
+    const response = await fetch("https://api.web3forms.com/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok || data.success !== true) throw new Error(data.message || "Feedback was not sent")
+    state.feedback = {}
+    sessionStorage.removeItem("biddesk-feedback")
+    state.feedbackStatus = "sent"
+  } catch {
+    state.feedbackStatus = "error"
+  } finally {
+    window.clearTimeout(timer)
+  }
+  render({ scroll: "keep" })
+}
+
+function scenarioKey(deal) {
+  return deal.weeks ? `${deal.id}:${state.vantaWeek}` : deal.id
+}
+
+function scenarioDefaults(deal) {
+  const week = activeWeek(deal)
+  return {
+    rate: deal.id === "association" ? 199 : deal.calc.askRate,
+    fbMin: deal.id === "association" ? 28000 : deal.id === "vanta" ? 12000 : 18000,
+    fbProfit: deal.id === "association" ? deal.calc.replyFbProfit : deal.calc.askFbProfit,
+    fbSpend: deal.id === "association" ? deal.calc.replyFbSpend : deal.calc.askFbSpend,
+    rental: 0,
+    comps: deal.id === "meridian" ? 4 : deal.id === "association" ? 6 : 8,
+    commission: deal.calc.commissionRate,
+    roomNights: deal.calc.roomNights,
+    displacement: week ? week.displacement : deal.calc.displacement,
+  }
+}
+
+function currentScenario(deal) {
+  const defaults = scenarioDefaults(deal)
+  const saved = state.scenario[scenarioKey(deal)] || {}
+  return {
+    ...defaults,
+    rate: saved.rate ?? defaults.rate,
+    fbMin: saved.fbMin ?? defaults.fbMin,
+    rental: saved.rental ?? defaults.rental,
+    comps: saved.comps ?? defaults.comps,
+    commission: saved.commission ?? defaults.commission,
+  }
+}
+
+function scenarioResult(deal, source) {
+  const defaults = scenarioDefaults(deal)
+  const fbProfit = source.fbMin === defaults.fbMin ? defaults.fbProfit : Math.round(source.fbMin * 0.3)
+  const fbSpend = source.fbMin === defaults.fbMin ? defaults.fbSpend : source.fbMin
+  const base = packageNet({
+    roomNights: defaults.roomNights,
+    rate: source.rate,
+    commissionRate: source.commission,
+    fbProfit,
+    displacement: defaults.displacement,
+  })
+  const extraComps = Math.max(0, source.comps - defaults.comps)
+  const compCost = extraComps * source.rate
+  const rental = Number(source.rental) || 0
+  return {
+    ...base,
+    fbProfit,
+    fbSpend,
+    compCost,
+    rental,
+    extraComps,
+    net: base.net - compCost + rental,
+    totalRevenue: base.revenue + fbSpend + rental,
+  }
+}
+
+function askedResult(deal) {
+  const defaults = scenarioDefaults(deal)
+  const fbMin = deal.id === "association" ? 15000 : defaults.fbMin
+  const base = packageNet({
+    roomNights: deal.calc.roomNights,
+    rate: deal.calc.askRate,
+    commissionRate: deal.calc.commissionRate,
+    fbProfit: deal.calc.askFbProfit,
+    displacement: defaults.displacement,
+  })
+  return {
+    ...base,
+    rate: deal.calc.askRate,
+    fbMin,
+    fbSpend: deal.calc.askFbSpend,
+    rental: 0,
+    compCost: 0,
+    totalRevenue: base.revenue + deal.calc.askFbSpend,
+  }
+}
+
+function systemDecision(deal) {
+  const week = activeWeek(deal)
+  if (week?.noPackage) return { stance: "Decline requested dates", reason: "The $249 ask does not clear these dates. Offer the same program on May 12–15." }
+  if (week) return { stance: "Take", reason: "Same group and same $249 rate. Modeled contribution on these dates is positive. A counteroffer is not necessary." }
+  if (deal.id === "association") return { stance: "Counter", reason: "Counter at $199. Make the general session complimentary and keep breakout rental. The $159 ask is below the $185 minimum and below the comparable signature." }
+  if (deal.stance === "Decline") return { stance: "Decline requested dates", reason: deal.reason }
+  return { stance: deal.stance, reason: "The ask sits in the signing range and modeled contribution is positive. A counteroffer is not necessary." }
+}
+
+function decisionHeading(stance) {
+  const tone = decisionTone(stance)
+  if (tone === "take") return "Take"
+  if (tone === "counter") return "Counter"
+  if (tone === "decline") return "Decline requested dates"
+  return "Review needed"
+}
+
+function decisionBanner(deal, decision, asked, recommended) {
+  const tone = decisionTone(decision.stance)
+  const facts = [
+    ["Requested rate", money(deal.askedRate)],
+    ["Likely signing range", deal.history.sign.range],
+    ["Requested contribution", money(asked.net, { sign: true })],
+  ]
+  if (tone === "counter") {
+    facts.push(["Recommended rate", "$199"])
+    facts.push(["Concession", "General session complimentary"])
+    facts.push(["Recommended contribution", money(recommended.net, { sign: true })])
+    facts.push(["Contribution difference", money(recommended.net - asked.net, { sign: true })])
+  } else if (tone === "decline" && deal.weeks) {
+    const later = packageNet({
+      roomNights: deal.calc.roomNights,
+      rate: deal.calc.askRate,
+      commissionRate: deal.calc.commissionRate,
+      fbProfit: deal.calc.askFbProfit,
+      displacement: deal.weeks.later.displacement,
+    })
+    facts.push(["Alternative dates", deal.weeks.later.datesLabel])
+    facts.push(["Contribution on alternative dates", money(later.net, { sign: true })])
+  } else {
+    facts.push(["Modeled contribution", money(recommended.net, { sign: true })])
+    if (recommended.net !== asked.net) facts.push(["Contribution difference", money(recommended.net - asked.net, { sign: true })])
+  }
+  return `
+    <section class="decision-banner tone-${tone}" data-bind="decision" aria-label="System recommendation">
+      <p class="decision-kicker">System recommendation</p>
+      <h2 class="decision-stance" data-bind="decision-stance">${esc(decisionHeading(decision.stance))}</h2>
+      <p class="decision-reason" data-bind="decision-reason">${esc(decision.reason)}</p>
+      <dl class="decision-facts">
+        ${facts.map(([label, value]) => `<div><dt>${esc(label)}</dt><dd>${esc(value)}</dd></div>`).join("")}
+      </dl>
+    </section>`
+}
+
+function commercialThresholds(deal) {
+  const defaults = scenarioDefaults(deal)
+  const breakEven = walkAwayRate({
+    roomNights: defaults.roomNights,
+    commissionRate: defaults.commission,
+    fbProfit: defaults.fbProfit,
+    displacement: defaults.displacement,
+  })
+  if (deal.id === "vanta" && state.vantaWeek === "citywide") {
+    return {
+      min: Math.ceil(breakEven - 1e-9),
+      breakEven,
+      approval: 280,
+      approvalNote: "Illustrative approval threshold. It does not clear break-even.",
+    }
+  }
+  if (deal.id === "association") {
+    return { min: 185, breakEven, approval: 185, approvalNote: "Below $185 needs approval. This is not the break-even rate." }
+  }
+  return { min: deal.id === "vanta" ? 180 : 170, breakEven, approval: null, approvalNote: "" }
+}
+
+function yourRead(deal, result, source) {
+  const limits = commercialThresholds(deal)
+  if (result.net < 0) return "Your package models a negative contribution. The system recommendation above is unchanged."
+  if (source.rate < limits.min) return "Your rate is below the minimum acceptable rate, so it would need approval. The system recommendation above is unchanged."
+  return "Your package clears the minimum acceptable rate and models a positive contribution. The system recommendation above is unchanged."
+}
+
+function responseDraft(deal, source) {
+  const dates = activeWeek(deal)?.datesLabel || deal.datesLabel
+  const name = deal.planner.split(" ")[0]
+  const rental = source.rental ? money(source.rental) : "waived in this draft"
+  return `${name},\n\nHere is a package for ${dates}.\n\n${money(source.rate)} a night. Food and beverage minimum ${money(source.fbMin)}. Meeting rental ${rental}. Complimentary rooms ${source.comps}. Commission ${Math.round(source.commission * 100)}%.\n\nThis draft is for the discussion. Nothing is sent from here, and the dates are not held.\n\nRiley Okada\nSales Manager, The Hartwell`
+}
+
+function parseNight(row) {
+  return {
+    date: row[0],
+    block: Number(String(row[1]).replace(/[^\d]/g, "")) || 0,
+    forecastOcc: (Number(String(row[2]).replace(/[^\d.]/g, "")) || 0) / 100,
+    bar: Number(String(row[3]).replace(/[^\d.]/g, "")) || 0,
+  }
+}
+
+function performanceRows(deal) {
+  const week = activeWeek(deal)
+  const nights = week ? week.nights : deal.nights
+  const extra = week ? week.demand : deal.demand
+  if (!nights?.length || !extra?.length) return []
+  return nights.map((row, index) => ({ ...parseNight(row), ...extra[index] }))
+}
+
+function weightedAverage(rows, valueKey, weightKey) {
+  const weight = rows.reduce((sum, row) => sum + (row[weightKey] || 0), 0)
+  if (!weight) return null
+  return rows.reduce((sum, row) => sum + row[valueKey] * row[weightKey], 0) / weight
+}
+
+function weightedOccupancy(rows, key) {
+  if (!rows.length) return null
+  const occupied = rows.reduce((sum, row) => sum + row[key] * HOTEL.rooms, 0)
+  return occupied / (rows.length * HOTEL.rooms)
+}
+
+function pct(value) {
+  if (value == null) return "—"
+  return `${Math.round(value * 100)}%`
+}
+
+function rentalWords(step, offered) {
+  if (step.rental === 0 && offered) return `Waived, was ${money(offered)}`
+  if (step.rental === 0) return "None"
+  return money(step.rental)
+}
+
+function roundChart(stay) {
+  const points = stay.steps.filter((step) => Number.isFinite(step.rate))
+  if (points.length < 2) return ""
+  const min = Math.min(...points.map((step) => step.rate)) - 6
+  const max = Math.max(...points.map((step) => step.rate)) + 6
+  const width = 280
+  const height = 72
+  const coords = points.map((step, index) => {
+    const x = 12 + (index / (points.length - 1)) * (width - 24)
+    const y = height - 14 - ((step.rate - min) / (max - min)) * (height - 28)
+    return { x, y, step }
+  })
+  const path = coords.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ")
+  const dots = coords.map((point) => `<circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="3.5" fill="#253d56"><title>${esc(point.step.who)} ${money(point.step.rate)}</title></circle>`).join("")
+  const labels = coords.map((point) => `<text x="${point.x.toFixed(1)}" y="${Math.max(10, point.y - 6).toFixed(1)}" text-anchor="middle" font-size="9" fill="#526274">${money(point.step.rate)}</text>`).join("")
+  return `<svg class="round-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Rate by round">${`<path d="${path}" fill="none" stroke="#253d56" stroke-width="1.5"/>`}${dots}${labels}</svg>`
+}
+
+function occChart(rows) {
+  if (!rows.length) return ""
+  const width = 280
+  const height = 72
+  const gap = 8
+  const barW = (width - gap * (rows.length + 1)) / rows.length / 2
+  const bars = rows.map((row, index) => {
+    const x = gap + index * (barW * 2 + gap)
+    const forecastH = row.forecastOcc * (height - 16)
+    const otbH = row.otbOcc * (height - 16)
+    return `<rect x="${x.toFixed(1)}" y="${(height - 12 - forecastH).toFixed(1)}" width="${barW.toFixed(1)}" height="${forecastH.toFixed(1)}" fill="#b7d4d8"><title>${esc(row.date)} forecast ${pct(row.forecastOcc)}</title></rect><rect x="${(x + barW).toFixed(1)}" y="${(height - 12 - otbH).toFixed(1)}" width="${barW.toFixed(1)}" height="${otbH.toFixed(1)}" fill="#253d56"><title>${esc(row.date)} on the books ${pct(row.otbOcc)}</title></rect>`
+  }).join("")
+  return `<svg class="occ-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Forecast and on-the-books occupancy">${bars}</svg><p class="legend"><span class="swatch forecast"></span>Forecast <span class="swatch books"></span>On the books</p>`
+}
+
+function timeline(stay) {
+  const offered = stay.steps.find((step) => step.rental > 0)?.rental || 0
+  return stay.steps.map((step) => {
+    const signed = /signed/i.test(step.who)
+    return `
+    <details class="round${signed ? " signed" : ""}"${signed ? " open" : ""}>
+      <summary><span>${esc(step.who)}</span><span class="num">${esc(step.rateLabel || money(step.rate))}</span><span class="num">${money(step.fbMin)} F&amp;B</span><span>${esc(rentalWords(step, offered))}</span></summary>
+      <p>${esc(step.detail)}${step.fbActual ? ` Actual food spend ${money(step.fbActual)}.` : ""}</p>
+    </details>`
+  }).join("")
+}
+
+function concessionList(stay) {
+  const offered = stay.steps.find((step) => step.rental > 0)
+  const signed = stay.steps[stay.steps.length - 1]
+  const items = []
+  if (offered && signed.rental === 0) items.push(`Meeting rental waived from the ${money(offered.rental)} offer.`)
+  else if (!offered) items.push("Meeting rental did not move. It was not the term that closed the deal.")
+  else items.push(`Meeting rental signed at ${money(signed.rental)}, off a ${money(offered.rental)} offer.`)
+  if (signed.fbActual) items.push(`Food minimum signed at ${money(signed.fbMin)}. Actual spend was ${money(signed.fbActual)}.`)
+  if (signed.rate > stay.steps[0].rate) items.push("The signed rate rose because the package changed, not because the same rooms got a higher price.")
+  return items
+}
+
+function moneyCell(result, field) {
+  if (field === "rental") return result.rental ? money(result.rental) : "Excluded"
+  if (field === "comp") return result.compCost ? money(result.compCost) : "Excluded"
+  if (field === "net") return money(result.net, { sign: true })
+  return money(result[field])
+}
+
+function compareTable(asked, recommended, yours) {
+  const rows = [
+    ["Room revenue", "revenue"],
+    ["F&B contribution", "fbProfit"],
+    ["Meeting rental", "rental"],
+    ["Commission", "commission"],
+    ["Variable cost", "variable"],
+    ["Extra comps", "comp"],
+    ["Displacement", "displacement"],
+    ["Total revenue", "totalRevenue"],
+    ["Modeled net contribution", "net"],
+  ]
+  const body = rows.map(([label, field]) => `
+    <tr class="${field === "net" ? "net-row" : ""}"><th scope="row">${label}</th><td class="num">${moneyCell(asked, field)}</td><td class="num rec-col">${moneyCell(recommended, field)}</td><td class="num" data-bind="yours-${field}">${moneyCell(yours, field)}</td></tr>`).join("")
+  return `
+    <div class="table-wrap"><table class="sheet compare">
+      <thead><tr><th></th><th>Requested</th><th class="rec-col">Recommended</th><th>Your scenario</th></tr></thead>
+      <tbody>${body}</tbody>
+    </table></div>`
+}
+
 function renderWorkspace(deal) {
   const sign = deal.history.sign
-  const decision = workspaceDecision(deal)
+  const decision = systemDecision(deal)
   const stay = selectedStay(deal)
-  const tone = decisionTone(decision.stance)
-  const panel = state.panel[deal.id] || "overview"
   const week = activeWeek(deal)
   const dates = week ? week.datesLabel : deal.datesLabel
-  const switcher = deal.history.stays.length > 1
-    ? `<div class="switch stay-switch" role="group" aria-label="Past meetings">${deal.history.stays
-        .map((item) => `<button type="button" data-deal="${esc(deal.id)}" data-stay="${esc(item.id)}" aria-pressed="${item.id === stay.id}">${esc(item.label)}</button>`)
-        .join("")}</div>`
-    : ""
+  const source = currentScenario(deal)
+  const yours = scenarioResult(deal, source)
+  const asked = askedResult(deal)
+  const recommended = scenarioResult(deal, scenarioDefaults(deal))
+  const limits = commercialThresholds(deal)
+  const rows = performanceRows(deal)
+  const key = scenarioKey(deal)
+  const draft = state.drafts[key] || responseDraft(deal, source)
+  const budgetAdr = weightedAverage(rows, "budgetAdr", "block")
+  const otbAdr = weightedAverage(rows, "otbGroupAdr", "otbGroupRooms")
+  const forecastOcc = weightedOccupancy(rows, "forecastOcc")
+  const otbOcc = weightedOccupancy(rows, "otbOcc")
+  const blockNights = rows.reduce((sum, row) => sum + row.block, 0)
+  const peak = rows.reduce((max, row) => Math.max(max, row.block), 0)
+  const transient = rows.reduce((sum, row) => sum + (row.transient || 0), 0)
+  const citywide = week?.citywideEvent
+  const evidence = evidenceKind(deal)
+  const direct = deal.history.stays.length > 1
+  const rail = DEALS.map((item) => {
+    const itemDecision = systemDecision(item)
+    const itemTone = decisionTone(itemDecision.stance)
+    return `<a class="rail-item" href="#${item.id}" data-search="${esc(`${item.account} ${item.planner}`.toLowerCase())}" aria-current="${item.id === deal.id ? "page" : "false"}"><span class="rail-account">${esc(item.account)}</span><span class="rail-meta">${esc(item.planner)} · ${esc(item.datesLabel)} · ${money(item.askedRate)}</span><span class="stance-chip tone-${itemTone}">${esc(itemDecision.stance)}</span></a>`
+  }).join("")
   const dateSwitch = deal.weeks
     ? `<div class="switch" role="group" aria-label="Dates"><button type="button" data-week="citywide" aria-pressed="${state.vantaWeek === "citywide"}">May 5–8</button><button type="button" data-week="later" aria-pressed="${state.vantaWeek === "later"}">May 12–15</button></div>`
     : ""
-  const tabs = ["overview", "history", "package", "draft"]
-    .map((id) => {
-      const label = { overview: "Overview", history: "Negotiation history", package: "Package and economics", draft: "Reply draft" }[id]
-      return `<button type="button" data-panel="${id}" data-deal="${esc(deal.id)}" aria-selected="${panel === id}">${label}</button>`
-    })
-    .join("")
-  const historyPane = panel === "history"
-    ? `${switcher}${lifecycle(stay)}${deal.history.stays.length > 1 ? yearCharts(deal.history.stays) : ""}<p class="metric-note">${esc(deal.history.note)}</p>`
-    : ""
-  const body = {
-    overview: `<div class="split"><section><p class="kicker">Buying behavior · ${esc(evidenceKind(deal))}</p><p>${esc(sign.line)}</p><p class="metric-note">${esc(sign.basis)}</p>${switcher}<p class="kicker section-label">${esc(stay.headline)}</p>${deal.history.stays.length > 1 ? "" : `<p class="metric-note">This table is a comparable booking, not this RFP.</p>`}${roundTable(stay)}</section><section><p class="kicker">Hotel commercial impact</p>${economicsPanel(deal)}</section></div>`,
-    history: historyPane,
-    package: packagePanel(deal),
-    draft: draftPanel(deal),
-  }[panel]
+  const staySwitch = `<div class="switch stay-switch" role="group" aria-label="Negotiation history">${deal.history.stays
+    .map((item) => `<button type="button" data-deal="${esc(deal.id)}" data-stay="${esc(item.id)}" aria-pressed="${item.id === stay.id}">${esc(item.label)}</button>`)
+    .join("")}</div>`
+  const daily = rows.length
+    ? `<details class="daily"><summary>Daily view for ${esc(dates)}</summary>
+        <div class="table-wrap"><table class="sheet">
+          <thead><tr><th>Date</th><th>Block</th><th>Forecast occ.</th><th>On the books occ.</th><th>Transient rooms</th><th>OTB group ADR</th><th>Budget ADR</th><th>Standard open</th><th>Suite open</th><th>Sample BAR</th></tr></thead>
+          <tbody>${rows.map((row) => `<tr><th scope="row">${esc(row.date)}</th><td class="num">${row.block}</td><td class="num">${pct(row.forecastOcc)}</td><td class="num">${pct(row.otbOcc)}</td><td class="num">${row.transient}</td><td class="num">${money(row.otbGroupAdr)}</td><td class="num">${money(row.budgetAdr)}</td><td class="num">${row.standardOpen}</td><td class="num">${row.suiteOpen}</td><td class="num">${money(row.bar)}</td></tr>`).join("")}</tbody>
+        </table></div>
+        <p class="metric-note">Occupancy aggregates above are room-night-weighted across these nights. ADR aggregates weight budget ADR by the requested block and on-the-books group ADR by on-the-books group rooms. Open rooms are an illustrative split, not an inventory extract.</p>
+      </details>`
+    : `<p class="metric-note">${esc(week?.nightNote || "Night-by-night rows are not in this sample.")}</p>`
+  const kpis = rows.length
+    ? `<div class="kpi-grid">
+        <article class="adr-kpi"><p class="kicker">Budgeted group ADR</p><p class="metric-value">${money(budgetAdr)}</p><p class="metric-note">Room-night-weighted</p></article>
+        <article class="adr-kpi"><p class="kicker">On-the-books group ADR</p><p class="metric-value">${money(otbAdr)}</p><p class="metric-note">Already sold. Not a forecast.</p></article>
+        <article class="adr-kpi"><p class="kicker">Requested group ADR</p><p class="metric-value">${money(deal.askedRate)}</p><p class="metric-note">The RFP rate</p></article>
+        <article><p class="kicker">Forecasted occupancy</p><p class="metric-value">${pct(forecastOcc)}</p><p class="metric-note">Not actualized</p></article>
+        <article><p class="kicker">On-the-books occupancy</p><p class="metric-value">${pct(otbOcc)}</p></article>
+        <article><p class="kicker">Requested block</p><p class="metric-value">${blockNights.toLocaleString("en-US")}</p><p class="metric-note">Peak ${peak}</p></article>
+        <article><p class="kicker">Forecasted transient</p><p class="metric-value">${transient.toLocaleString("en-US")}</p><p class="metric-note">Room nights in the sample</p></article>
+        <article><p class="kicker">Estimated displacement</p><p class="metric-value">${money(source.displacement)}</p><p class="metric-note">Stored sample input</p></article>
+      </div>`
+    : `<div class="kpi-grid">
+        <article><p class="kicker">Requested group ADR</p><p class="metric-value">${money(deal.askedRate)}</p></article>
+        <article><p class="kicker">Forecasted occupancy</p><p class="metric-value">About 70%</p><p class="metric-note">Described, not a nightly table</p></article>
+        <article><p class="kicker">Sample BAR</p><p class="metric-value">$220</p><p class="metric-note">Not group ADR</p></article>
+        <article><p class="kicker">Estimated displacement</p><p class="metric-value">${money(source.displacement)}</p><p class="metric-note">Assumed input</p></article>
+      </div>`
 
   shell(`${deal.account} — Bid Desk`, `
-    <a class="back" href="#inbox">All group RFPs</a>
-    <div class="deal-head">
-      <div>
-        <h1>${esc(deal.account)}</h1>
-        <p class="subhead">${esc(deal.planner)} · ${esc(deal.plannerType)} · ${esc(dates)} · ${esc(deal.blockNote || deal.meeting)}</p>
+    <div class="desk">
+      <aside class="rail" aria-label="Group RFPs">
+        <p class="kicker">Group RFPs</p>
+        <label class="sr" for="rail-find">Search RFPs</label>
+        <input class="rail-find" id="rail-find" type="search" placeholder="Search account or planner" autocomplete="off">
+        ${rail}
+        <a class="rail-quiet" href="#inbox">Pipeline</a>
+      </aside>
+      <header class="command">
+        <div>
+          <h1>${esc(deal.account)}</h1>
+          <p>${esc(deal.planner)} · ${esc(deal.plannerType)} · ${esc(dates)} · ${esc(evidence)}</p>
+        </div>
+        <div class="command-nets">
+          <p><span>Your scenario</span><b data-bind="command-net">${money(yours.net, { sign: true })}</b></p>
+        </div>
+        ${dateSwitch}
+      </header>
+      ${decisionBanner(deal, decision, asked, recommended)}
+      <div class="panes">
+        <section class="pane" id="negotiation">
+          <h2>Negotiation intelligence</h2>
+          <dl class="statline">
+            <div><dt>Requested</dt><dd>${money(deal.askedRate)}</dd></div>
+            <div class="sign-range"><dt>Likely to sign</dt><dd>${esc(sign.range)}</dd></div>
+            <div><dt>Evidence</dt><dd>${direct ? "Direct history" : "Comparable only"}</dd></div>
+          </dl>
+          <p class="pane-note">${esc(sign.listNote)}. ${esc(sign.basis)}</p>
+          ${staySwitch}
+          ${roundChart(stay)}
+          ${timeline(stay)}
+          <ul class="concession-list">${concessionList(stay).map((item) => `<li>${esc(item)}</li>`).join("")}</ul>
+        </section>
+        <section class="pane" id="demand">
+          <h2>Hotel performance and demand</h2>
+          <p class="pane-note">Illustrative sample · ${esc(dates)}. On the books is sold. Forecast is not actualized. ${citywide ? esc(citywide) : "No citywide in this sample"}.</p>
+          <div class="statline demand-stats">
+            <div class="adr"><dt>Budgeted group ADR</dt><dd>${rows.length ? money(budgetAdr) : "—"}</dd></div>
+            <div class="adr"><dt>On-the-books group ADR</dt><dd>${rows.length ? money(otbAdr) : "—"}</dd></div>
+            <div class="adr"><dt>Requested group ADR</dt><dd>${money(deal.askedRate)}</dd></div>
+            <div><dt>Forecast occupancy</dt><dd>${rows.length ? pct(forecastOcc) : "About 70%"}</dd></div>
+            <div><dt>On-the-books occupancy</dt><dd>${rows.length ? pct(otbOcc) : "—"}</dd></div>
+            <div><dt>Block / peak</dt><dd>${rows.length ? `${blockNights} / ${peak}` : esc(deal.blockNote)}</dd></div>
+            <div><dt>Transient room nights</dt><dd>${rows.length ? transient.toLocaleString("en-US") : "—"}</dd></div>
+            <div><dt>Displacement</dt><dd>${money(source.displacement)}</dd></div>
+          </div>
+          ${occChart(rows)}
+          ${daily}
+        </section>
+        <section class="pane pane-rec" id="recommendation">
+          <h2>Commercial recommendation</h2>
+          <p class="scenario-label">Your customized scenario stays separate from the system recommendation above.</p>
+          <dl class="statline">
+            <div><dt>Minimum acceptable</dt><dd>${money(limits.min)}</dd></div>
+            <div><dt>Break-even</dt><dd>${limits.breakEven < 50 ? money(limits.breakEven) : adrMoney(limits.breakEven)}</dd></div>
+            <div><dt>Approval threshold</dt><dd>${limits.approval ? money(limits.approval) : "None"}</dd></div>
+          </dl>
+          ${compareTable(asked, recommended, yours)}
+          <div class="scenario-grid">
+            <label>Room rate<input data-deal="${esc(deal.id)}" data-scenario="rate" type="number" min="0" step="1" value="${source.rate}"></label>
+            <label>F&amp;B minimum<input data-deal="${esc(deal.id)}" data-scenario="fbMin" type="number" min="0" step="500" value="${source.fbMin}"></label>
+            <label>Meeting rental<input data-deal="${esc(deal.id)}" data-scenario="rental" type="number" min="0" step="100" value="${source.rental}"></label>
+            <label>Comps<input data-deal="${esc(deal.id)}" data-scenario="comps" type="number" min="0" step="1" value="${source.comps}"></label>
+            <label>Commission %<input data-deal="${esc(deal.id)}" data-scenario="commissionPct" type="number" min="0" max="30" step="1" value="${Math.round(source.commission * 100)}"></label>
+            <button type="button" class="ghost" data-reset-scenario data-deal="${esc(deal.id)}">Reset</button>
+          </div>
+          <p class="pane-note" data-bind="your-read">${esc(yourRead(deal, yours, source))}</p>
+          <details class="draft-fold">
+            <summary>Suggested response</summary>
+            <div class="draft-head"><button type="button" data-copy>Copy response</button></div>
+            <textarea class="draft" data-draft data-deal="${esc(deal.id)}">${esc(draft)}</textarea>
+          </details>
+        </section>
       </div>
-      ${dateSwitch}
-    </div>
-    <div class="metrics">
-      <article><p class="kicker">Requested</p><p class="metric-value">${money(deal.askedRate)}</p></article>
-      <article><p class="kicker">Likely to sign</p><p class="metric-value">${esc(sign.range)}</p><p class="metric-note">${esc(evidenceKind(deal))}. ${esc(sign.listNote)}</p></article>
-      <article><p class="kicker">Hotel hurdle</p>${floorMetric(deal)}</article>
-      <article class="decision tone-${tone}" data-bind="decision"><p class="kicker">Recommendation</p><p class="metric-value" data-bind="decision-stance">${esc(decision.stance)}</p></article>
-    </div>
-    <p class="rec" data-bind="decision-reason">${esc(decision.reason)}</p>
-    <div class="tabs" role="tablist">${tabs}</div>
-    <div class="pane">${body}</div>`)
+    </div>`)
 }
 
 function renderTakeOrCounter(deal, replyRate) {
@@ -948,10 +1439,57 @@ function renderVanta(deal) {
     </details>`)
 }
 
+function renderAbout() {
+  shell("About Bid Desk", `
+    <a class="back" href="#inbox">All group RFPs</a>
+    <article class="about">
+      <h1>About Bid Desk</h1>
+      <p class="lede">Understand how a customer buys before deciding how to sell to them.</p>
+      <p>Hotels know what a group ultimately booked at, but often overlook how the negotiation got there: the opening offer, counteroffers, concessions and final agreement.</p>
+      <p>Bid Desk combines historical negotiation behavior with revenue management intelligence to answer two questions:</p>
+      <ul>
+        <li>What is this customer likely to accept?</li>
+        <li>What should the hotel accept, given its commercial objectives?</li>
+      </ul>
+      <p>By bringing these insights together, Bid Desk helps sales managers make more informed decisions when responding to group RFPs.</p>
+      <h2>Explore three scenarios</h2>
+      <ul class="scenarios">
+        <li><a href="#meridian"><b>Take:</b> Recognize when an offer makes commercial sense without unnecessary negotiation.</a></li>
+        <li><a href="#association"><b>Counter:</b> Identify a more favorable rate or package based on historical negotiation behavior.</a></li>
+        <li><a href="#vanta"><b>Decline or reposition:</b> Recognize when requested dates do not make financial sense and explore alternatives.</a></li>
+      </ul>
+      <h2>Help shape the product</h2>
+      <p>Would having this information change how you respond to a group RFP? What’s missing?</p>
+      <p>I’m looking for feedback from hotel sales and revenue management professionals.</p>
+      <p class="quiet">This interactive prototype uses fictional data and illustrative calculations. It is not connected to live hotel systems.</p>
+      <details class="assumptions">
+        <summary>Model assumptions</summary>
+        <p>The nets on the three RFPs use one simplified calculation. It is illustrative.</p>
+        <p>Net = room revenue − variable cost − commission + food-and-beverage contribution − displacement.</p>
+        <ul>
+          <li>312 rooms.</li>
+          <li>Variable cost is $45 per occupied room night.</li>
+          <li>Food-and-beverage contribution is 30% of expected spend.</li>
+          <li>Commission is 0% in-house and 10% for a third party, applied to room revenue.</li>
+          <li>A 20% attrition allowance means the contract requires pickup of 80% of the block. It is not a guarantee those rooms are paid.</li>
+        </ul>
+        <p>Displacement is a fixed sample input, not calculated from the nights on the screen: $0 for Meridian, $17,300 for the Association, $84,400 for Vanta’s requested week, and $8,000 for the following week.</p>
+        <p>Meeting-rental cash contribution, concession costs, complimentary rooms, and function-space displacement are excluded from the net. They are not treated as zero.</p>
+        <p>A policy floor, a calculated break-even, and a higher contribution hurdle are different numbers. On Vanta’s requested dates the simplified break-even is $316.33, so the lowest whole-dollar rate that clears it is $317. The $280 figure is an illustrative policy floor. It does not clear that break-even.</p>
+        <p>The stored nets are +$36,000, +$20,092, +$35,212, −$20,200, and +$56,200. The Association difference of $15,120 is $11,520 of room contribution after commission and $3,600 of assumed food contribution. The Vanta difference of $76,400 is the change in the stored displacement. Neither figure is a measured outcome.</p>
+      </details>
+    </article>`)
+}
+
 function render(options = {}) {
   const lookId = currentLookId()
   const id = lookId || currentId()
   const raw = location.hash.replace(/^#/, "")
+  if (raw === "about") {
+    renderAbout()
+    if (options.scroll !== "keep") window.scrollTo(0, 0)
+    return
+  }
   if (!id) {
     if (raw && raw !== "inbox") {
       shell("Not found — Bid Desk", `<p>No group RFP matches this link.</p><p><a class="back" href="#inbox">All group RFPs</a></p>`)
@@ -967,12 +1505,12 @@ function render(options = {}) {
 }
 
 function paintDecision(deal) {
-  const decision = workspaceDecision(deal)
+  const decision = systemDecision(deal)
   const node = document.querySelector("[data-bind='decision']")
   if (node) {
-    node.className = `decision tone-${decisionTone(decision.stance)}`
+    node.className = `decision-banner tone-${decisionTone(decision.stance)}`
     const stance = node.querySelector("[data-bind='decision-stance']")
-    if (stance) stance.textContent = decision.stance
+    if (stance) stance.textContent = decisionHeading(decision.stance)
   }
   const reason = document.querySelector("[data-bind='decision-reason']")
   if (reason) reason.textContent = decision.reason
@@ -1124,9 +1662,82 @@ document.addEventListener("submit", (event) => {
   if (event.target.id === "find-form") event.preventDefault()
 })
 
+function paintScenario(deal) {
+  const source = currentScenario(deal)
+  const yours = scenarioResult(deal, source)
+  const fields = {
+    revenue: money(yours.revenue),
+    fbProfit: money(yours.fbProfit),
+    rental: yours.rental ? money(yours.rental) : "Excluded",
+    commission: money(yours.commission),
+    variable: money(yours.variable),
+    comp: yours.compCost ? money(yours.compCost) : "Excluded",
+    displacement: money(yours.displacement),
+    totalRevenue: money(yours.totalRevenue),
+    net: money(yours.net, { sign: true }),
+  }
+  Object.entries(fields).forEach(([name, text]) => {
+    const node = document.querySelector(`[data-bind="yours-${name}"]`)
+    if (node) node.textContent = text
+  })
+  const read = document.querySelector("[data-bind='your-read']")
+  if (read) read.textContent = yourRead(deal, yours, source)
+  const commandNet = document.querySelector("[data-bind='command-net']")
+  if (commandNet) commandNet.textContent = money(yours.net, { sign: true })
+}
+
 document.addEventListener("input", (event) => {
+  if (event.target.dataset.feedbackField) {
+    state.feedback[event.target.dataset.feedbackField] = event.target.value
+    sessionStorage.setItem("biddesk-feedback", JSON.stringify(state.feedback))
+    if (state.feedbackStatus === "sent" || state.feedbackStatus === "empty" || state.feedbackStatus === "error") {
+      state.feedbackStatus = ""
+      const status = document.querySelector(".feedback-status")
+      if (status) status.textContent = ""
+    }
+    return
+  }
+  if (event.target.hasAttribute("data-draft")) {
+    const deal = dealById(event.target.dataset.deal)
+    const key = scenarioKey(deal)
+    state.draftDirty[key] = true
+    state.drafts[key] = event.target.value
+    return
+  }
+  if (event.target.dataset.scenario) {
+    const deal = dealById(event.target.dataset.deal)
+    const key = scenarioKey(deal)
+    const source = currentScenario(deal)
+    const name = event.target.dataset.scenario
+    const value = Number(event.target.value)
+    const next = Number.isFinite(value) ? value : 0
+    if (name === "commissionPct") source.commission = next / 100
+    else source[name] = next
+    state.scenario[key] = {
+      rate: source.rate,
+      fbMin: source.fbMin,
+      rental: source.rental,
+      comps: source.comps,
+      commission: source.commission,
+    }
+    if (!state.draftDirty[key]) {
+      const text = responseDraft(deal, source)
+      state.drafts[key] = text
+      const draft = document.querySelector("[data-draft]")
+      if (draft && document.activeElement !== draft) draft.value = text
+    }
+    paintScenario(deal)
+    return
+  }
   if (event.target.id === "find") {
     paintSearch(event.target.value)
+    return
+  }
+  if (event.target.id === "rail-find") {
+    const query = event.target.value.trim().toLowerCase()
+    document.querySelectorAll(".rail-item").forEach((item) => {
+      item.hidden = Boolean(query) && !(item.dataset.search || "").includes(query)
+    })
     return
   }
   if (event.target.id === "rate-slider") {
@@ -1143,6 +1754,36 @@ document.addEventListener("input", (event) => {
 })
 
 document.addEventListener("click", async (event) => {
+  if (event.target.closest("[data-feedback]")) {
+    state.feedbackOpen = !state.feedbackOpen
+    render({ scroll: "keep" })
+    return
+  }
+  const jump = event.target.closest("[data-jump]")
+  if (jump) {
+    document.getElementById(jump.dataset.jump)?.scrollIntoView({ behavior: "smooth", block: "start" })
+    return
+  }
+  if (event.target.closest("[data-reset-scenario]")) {
+    const deal = dealById(event.target.closest("[data-reset-scenario]").dataset.deal)
+    const key = scenarioKey(deal)
+    delete state.scenario[key]
+    delete state.drafts[key]
+    delete state.draftDirty[key]
+    render({ scroll: "keep" })
+    return
+  }
+  if (event.target.closest("[data-copy-feedback]")) {
+    const text = feedbackText(state.feedback || {})
+    const button = event.target.closest("[data-copy-feedback]")
+    try {
+      await navigator.clipboard.writeText(text)
+      button.textContent = "Copied"
+    } catch {
+      button.textContent = "Select the notes and copy"
+    }
+    return
+  }
   const yearsButton = event.target.closest("[data-years]")
   if (yearsButton) {
     const id = yearsButton.dataset.years
@@ -1181,16 +1822,25 @@ document.addEventListener("click", async (event) => {
   }
   const copyButton = event.target.closest("[data-copy]")
   if (!copyButton) return
-  const text = document.querySelector("[data-draft], [data-bind='draft']")?.innerText ?? ""
+  const draftNode = document.querySelector("[data-draft], [data-bind='draft']")
+  const text = draftNode?.value ?? draftNode?.innerText ?? ""
   try {
     await navigator.clipboard.writeText(text)
     copyButton.textContent = "Copied"
     window.setTimeout(() => {
-      if (copyButton.isConnected) copyButton.textContent = "Copy reply"
+      if (copyButton.isConnected) copyButton.textContent = "Copy response"
     }, 1600)
   } catch {
     copyButton.textContent = "Select the reply and copy"
   }
+})
+
+document.addEventListener("submit", (event) => {
+  if (!event.target.matches("[data-feedback-form]")) return
+  event.preventDefault()
+  const honey = event.target.querySelector("[name='botcheck']")
+  if (honey && honey.value) return
+  submitFeedback()
 })
 
 window.addEventListener("hashchange", render)

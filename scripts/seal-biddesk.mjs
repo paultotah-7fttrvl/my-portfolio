@@ -2,10 +2,19 @@ import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from "node:
 import { readFileSync, writeFileSync } from "node:fs"
 
 const password = readFileSync(new URL("../.biddesk-password", import.meta.url), "utf8").trim()
+const formKey = readFileSync(new URL("../.biddesk-web3forms", import.meta.url), "utf8").trim()
+if (!formKey) throw new Error("Missing Web3Forms access key")
+const appSource = readFileSync(new URL("../biddesk-src/app.js", import.meta.url), "utf8")
+if (!appSource.includes("__WEB3FORMS_ACCESS_KEY__")) {
+  throw new Error("Feedback form key placeholder is missing")
+}
 const payload = JSON.stringify({
   css: readFileSync(new URL("../biddesk-src/styles.css", import.meta.url), "utf8"),
   deals: readFileSync(new URL("../biddesk-src/deals.js", import.meta.url), "utf8"),
-  app: readFileSync(new URL("../biddesk-src/app.js", import.meta.url), "utf8"),
+  app: appSource.replace(
+    'const WEB3FORMS_ACCESS_KEY = "__WEB3FORMS_ACCESS_KEY__"',
+    `const WEB3FORMS_ACCESS_KEY = ${JSON.stringify(formKey)}`,
+  ),
 })
 
 const salt = randomBytes(16)
@@ -25,12 +34,17 @@ const packed = {
 const check = createDecipheriv("aes-256-gcm", key, iv)
 check.setAuthTag(tag)
 const roundTrip = Buffer.concat([check.update(ciphertext), check.final()]).toString("utf8")
-if (!roundTrip.includes("How Dana negotiates")) {
+const unpacked = JSON.parse(roundTrip)
+if (!roundTrip.includes("How Dana negotiates") || !unpacked.app.includes(`const WEB3FORMS_ACCESS_KEY = ${JSON.stringify(formKey)}`)) {
   throw new Error("Sealed payload did not round-trip")
 }
 
+const packedText = JSON.stringify(packed)
+if (packedText.includes(formKey)) {
+  throw new Error("Sealed payload exposed the form key")
+}
 writeFileSync(
   new URL("../public/biddesk/payload.enc.json", import.meta.url),
-  JSON.stringify(packed),
+  packedText,
 )
 console.log(`Sealed ${payload.length} bytes`)
