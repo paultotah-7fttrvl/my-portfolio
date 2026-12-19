@@ -110,7 +110,7 @@ function currentLookId() {
 
 function currentId() {
   const id = location.hash.replace(/^#/, "")
-  if (!id || id === "inbox" || id.startsWith("look-")) return null
+  if (!id || id === "inbox" || id === "pipeline" || id === "about" || id.startsWith("look-")) return null
   return DEALS.some((deal) => deal.id === id) ? id : null
 }
 
@@ -522,7 +522,31 @@ function shell(title, main) {
 }
 
 function evidenceKind(deal) {
-  return deal.history.stays.length > 1 ? "Account history" : "Comparable only"
+  return deal.history.stays.length > 1 ? "Account history" : "Exploratory · comparable only"
+}
+
+function rfpRail(current) {
+  const rail = DEALS.map((item) => {
+    const itemDecision = systemDecision(item)
+    const itemTone = decisionTone(itemDecision.stance)
+    return `<a class="rail-item" href="#${item.id}" data-search="${esc(`${item.account} ${item.planner}`.toLowerCase())}" aria-current="${item.id === current ? "page" : "false"}"><span class="rail-account">${esc(item.account)}</span><span class="rail-meta">${esc(item.planner)} · ${esc(item.datesLabel)} · ${money(item.askedRate)}</span><span class="stance-chip tone-${itemTone}">${esc(itemDecision.stance)}</span></a>`
+  }).join("")
+  return `
+    <aside class="rail" aria-label="Group RFPs">
+      <p class="kicker">Group RFPs</p>
+      <label class="sr" for="rail-find">Search RFPs</label>
+      <input class="rail-find" id="rail-find" type="search" placeholder="Search account or planner" autocomplete="off">
+      ${rail}
+      <a class="rail-quiet" href="#pipeline"${current === "pipeline" ? ' aria-current="page"' : ""}>Pipeline</a>
+    </aside>`
+}
+
+function lucideIcon(paths) {
+  return `<svg class="source-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${paths}</svg>`
+}
+
+function tipAttr(html) {
+  return String(html).replaceAll('"', "&quot;")
 }
 
 function decisionTone(stance) {
@@ -694,19 +718,24 @@ function renderInbox() {
       <td data-label="Evidence">${esc(evidenceKind(deal))}</td>
     </tr>`).join("")
 
-  shell("Group RFPs — Bid Desk", `
-    <p class="kicker">Where will they sign?</p>
-    <h1>Group RFPs</h1>
-    <form id="find-form" class="find" role="search">
-      <label for="find">Planner or account</label>
-      <input id="find" type="search" placeholder="Dana Okonkwo or Meridian" autocomplete="off">
-    </form>
-    <ul class="find-results" id="find-results"></ul>
-    <div class="table-wrap">
-      <table class="pipeline">
-        <thead><tr><th>Account</th><th>Dates</th><th>Rooms</th><th>Asked</th><th>Likely to sign</th><th>Condition</th><th>Evidence</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table>
+  shell("Pipeline — Bid Desk", `
+    <div class="page-with-rail">
+      ${rfpRail("pipeline")}
+      <div class="page-main">
+        <p class="kicker">Where will they sign?</p>
+        <h1>Pipeline</h1>
+        <form id="find-form" class="find" role="search">
+          <label for="find">Planner or account</label>
+          <input id="find" type="search" placeholder="Dana Okonkwo or Meridian" autocomplete="off">
+        </form>
+        <ul class="find-results" id="find-results"></ul>
+        <div class="table-wrap">
+          <table class="pipeline">
+            <thead><tr><th>Account</th><th>Dates</th><th>Rooms</th><th>Asked</th><th>Likely to sign</th><th>Condition</th><th>Evidence</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>
     </div>`)
 }
 
@@ -769,7 +798,7 @@ async function submitFeedback() {
   }
   state.feedbackStatus = "sending"
   render({ scroll: "keep" })
-  const page = location.hash.replace(/^#/, "") || "inbox"
+  const page = location.hash.replace(/^#/, "") || "meridian"
   const payload = {
     access_key: WEB3FORMS_ACCESS_KEY,
     subject: "Bid Desk feedback",
@@ -1026,22 +1055,39 @@ function roundChart(stay) {
     return { x, y, step }
   })
   const path = coords.map((point, index) => `${index ? "L" : "M"}${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(" ")
-  const dots = coords.map((point) => `<circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="3.5" fill="#253d56"><title>${esc(point.step.who)} ${money(point.step.rate)}</title></circle>`).join("")
+  const offered = stay.steps.find((step) => step.rental > 0)?.rental || 0
+  const dots = coords.map((point) => {
+    const tip = `<strong>${esc(point.step.who)}</strong><span>Rate ${esc(point.step.rateLabel || money(point.step.rate))}</span><span>Food and beverage ${esc(money(point.step.fbMin))}</span><span>Meeting rental ${esc(rentalWords(point.step, offered))}</span>`
+    return `<g class="chart-hit" tabindex="0" data-tip="${tipAttr(tip)}" aria-label="${esc(point.step.who)} ${esc(point.step.rateLabel || money(point.step.rate))}">
+      <circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="12" fill="transparent"></circle>
+      <circle cx="${point.x.toFixed(1)}" cy="${point.y.toFixed(1)}" r="3.5" fill="#253d56"></circle>
+    </g>`
+  }).join("")
   const labels = coords.map((point) => `<text x="${point.x.toFixed(1)}" y="${Math.max(10, point.y - 6).toFixed(1)}" text-anchor="middle" font-size="9" fill="#526274">${money(point.step.rate)}</text>`).join("")
   return `<svg class="round-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Rate by round">${`<path d="${path}" fill="none" stroke="#253d56" stroke-width="1.5"/>`}${dots}${labels}</svg>`
+}
+
+function occTip(row) {
+  return `<strong>${esc(row.date)}</strong><span><i class="swatch forecast"></i>Forecasted occupancy ${esc(pct(row.forecastOcc))}</span><span><i class="swatch books"></i>On-the-books occupancy ${esc(pct(row.otbOcc))}</span><span>Requested group rooms ${esc(String(row.block))}</span><span>Budgeted group ADR ${esc(money(row.budgetAdr))}</span><span>On-the-books group ADR ${esc(money(row.otbGroupAdr))}</span>`
 }
 
 function occChart(rows) {
   if (!rows.length) return ""
   const width = 280
-  const height = 72
+  const height = 96
   const gap = 8
   const barW = (width - gap * (rows.length + 1)) / rows.length / 2
   const bars = rows.map((row, index) => {
     const x = gap + index * (barW * 2 + gap)
-    const forecastH = row.forecastOcc * (height - 16)
-    const otbH = row.otbOcc * (height - 16)
-    return `<rect x="${x.toFixed(1)}" y="${(height - 12 - forecastH).toFixed(1)}" width="${barW.toFixed(1)}" height="${forecastH.toFixed(1)}" fill="#b7d4d8"><title>${esc(row.date)} forecast ${pct(row.forecastOcc)}</title></rect><rect x="${(x + barW).toFixed(1)}" y="${(height - 12 - otbH).toFixed(1)}" width="${barW.toFixed(1)}" height="${otbH.toFixed(1)}" fill="#253d56"><title>${esc(row.date)} on the books ${pct(row.otbOcc)}</title></rect>`
+    const forecastH = row.forecastOcc * (height - 28)
+    const otbH = row.otbOcc * (height - 28)
+    const tip = occTip(row)
+    return `<g class="chart-hit" tabindex="0" data-tip="${tipAttr(tip)}" aria-label="${esc(row.date)} occupancy">
+      <rect x="${x.toFixed(1)}" y="4" width="${(barW * 2).toFixed(1)}" height="${height - 16}" fill="transparent"></rect>
+      <rect x="${x.toFixed(1)}" y="${(height - 20 - forecastH).toFixed(1)}" width="${barW.toFixed(1)}" height="${forecastH.toFixed(1)}" fill="#b7d4d8"></rect>
+      <rect x="${(x + barW).toFixed(1)}" y="${(height - 20 - otbH).toFixed(1)}" width="${barW.toFixed(1)}" height="${otbH.toFixed(1)}" fill="#253d56"></rect>
+      <text x="${(x + barW).toFixed(1)}" y="${height - 4}" text-anchor="middle" font-size="8" fill="#4d6176">${esc(row.date.replace(/^[A-Za-z]+ /, ""))}</text>
+    </g>`
   }).join("")
   return `<svg class="occ-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Forecast and on-the-books occupancy">${bars}</svg><p class="legend"><span class="swatch forecast"></span>Forecast <span class="swatch books"></span>On the books</p>`
 }
@@ -1089,8 +1135,12 @@ function compareTable(asked, recommended, yours) {
     ["Total revenue", "totalRevenue"],
     ["Modeled net contribution", "net"],
   ]
-  const body = rows.map(([label, field]) => `
-    <tr class="${field === "net" ? "net-row" : ""}"><th scope="row">${label}</th><td class="num">${moneyCell(asked, field)}</td><td class="num rec-col">${moneyCell(recommended, field)}</td><td class="num" data-bind="yours-${field}">${moneyCell(yours, field)}</td></tr>`).join("")
+  const tipFor = (label, field) => `<strong>${esc(label)}</strong><span>Requested ${esc(moneyCell(asked, field))}</span><span>Recommended ${esc(moneyCell(recommended, field))}</span><span>Your scenario ${esc(moneyCell(yours, field))}</span>`
+  const body = rows.map(([label, field]) => {
+    const tip = tipFor(label, field)
+    return `
+    <tr class="${field === "net" ? "net-row" : ""}"><th scope="row">${label}</th><td class="num chart-hit" tabindex="0" data-tip="${tipAttr(tip)}">${moneyCell(asked, field)}</td><td class="num rec-col chart-hit" tabindex="0" data-tip="${tipAttr(tip)}">${moneyCell(recommended, field)}</td><td class="num chart-hit" tabindex="0" data-tip="${tipAttr(tip)}" data-bind="yours-${field}" data-tip-field="${field}" data-tip-label="${esc(label)}">${moneyCell(yours, field)}</td></tr>`
+  }).join("")
   return `
     <div class="table-wrap"><table class="sheet compare">
       <thead><tr><th></th><th>Requested</th><th class="rec-col">Recommended</th><th>Your scenario</th></tr></thead>
@@ -1122,11 +1172,6 @@ function renderWorkspace(deal) {
   const citywide = week?.citywideEvent
   const evidence = evidenceKind(deal)
   const direct = deal.history.stays.length > 1
-  const rail = DEALS.map((item) => {
-    const itemDecision = systemDecision(item)
-    const itemTone = decisionTone(itemDecision.stance)
-    return `<a class="rail-item" href="#${item.id}" data-search="${esc(`${item.account} ${item.planner}`.toLowerCase())}" aria-current="${item.id === deal.id ? "page" : "false"}"><span class="rail-account">${esc(item.account)}</span><span class="rail-meta">${esc(item.planner)} · ${esc(item.datesLabel)} · ${money(item.askedRate)}</span><span class="stance-chip tone-${itemTone}">${esc(itemDecision.stance)}</span></a>`
-  }).join("")
   const dateSwitch = deal.weeks
     ? `<div class="switch" role="group" aria-label="Dates"><button type="button" data-week="citywide" aria-pressed="${state.vantaWeek === "citywide"}">May 5–8</button><button type="button" data-week="later" aria-pressed="${state.vantaWeek === "later"}">May 12–15</button></div>`
     : ""
@@ -1162,13 +1207,7 @@ function renderWorkspace(deal) {
 
   shell(`${deal.account} — Bid Desk`, `
     <div class="desk">
-      <aside class="rail" aria-label="Group RFPs">
-        <p class="kicker">Group RFPs</p>
-        <label class="sr" for="rail-find">Search RFPs</label>
-        <input class="rail-find" id="rail-find" type="search" placeholder="Search account or planner" autocomplete="off">
-        ${rail}
-        <a class="rail-quiet" href="#inbox">Pipeline</a>
-      </aside>
+      ${rfpRail(deal.id)}
       <header class="command">
         <div>
           <h1>${esc(deal.account)}</h1>
@@ -1186,8 +1225,9 @@ function renderWorkspace(deal) {
           <dl class="statline">
             <div><dt>Requested</dt><dd>${money(deal.askedRate)}</dd></div>
             <div class="sign-range"><dt>Likely to sign</dt><dd>${esc(sign.range)}</dd></div>
-            <div><dt>Evidence</dt><dd>${direct ? "Direct history" : "Comparable only"}</dd></div>
+            <div><dt>Evidence</dt><dd>${direct ? "Direct history" : "Exploratory"}</dd></div>
           </dl>
+          ${direct ? "" : `<p class="exploratory-note">Buyer intelligence for this account is exploratory. It uses a comparable group, not this customer’s negotiation history.</p>`}
           <p class="pane-note">${esc(sign.listNote)}. ${esc(sign.basis)}</p>
           ${staySwitch}
           ${roundChart(stay)}
@@ -1283,7 +1323,7 @@ function renderTakeOrCounter(deal, replyRate) {
   const replyCalcTitle = deal.id === "association" ? "Your reply" : "Recommended package"
 
   shell(`${deal.stance} · ${deal.account} — Bid Desk`, `
-    <a class="back" href="#inbox">Today’s replies</a>
+    <a class="back" href="#pipeline">Pipeline</a>
     <p class="eyebrow">${esc(deal.account)}</p>
     <h1 class="stance ${stanceClass(deal.stance)}">${esc(deal.stance)}</h1>
     <p class="lede">${esc(deal.reason)}</p>
@@ -1387,7 +1427,7 @@ function renderVanta(deal) {
       </article>`
 
   shell(`${week.stance} · ${deal.account} — Bid Desk`, `
-    <a class="back" href="#inbox">Today’s replies</a>
+    <a class="back" href="#pipeline">Pipeline</a>
     <p class="eyebrow">${esc(deal.account)}</p>
     <h1 class="stance ${stanceClass(week.stance)}">${esc(week.stance)}</h1>
     <p class="lede">${esc(week.reason)}</p>
@@ -1439,9 +1479,29 @@ function renderVanta(deal) {
     </details>`)
 }
 
+function sourcePanel() {
+  const sources = [
+    ["<path d=\"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z\" /><path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /><path d=\"M10 9H8\" /><path d=\"M16 13H8\" /><path d=\"M16 17H8\" />", "RFP platforms", "Cvent and other RFP tools. Original requests, requirements and proposed terms."],
+    ["<path d=\"m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7\" /><rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" />", "Email and negotiation history", "Offers, counteroffers, concessions and correspondence."],
+    ["<path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\" /><path d=\"M16 3.128a4 4 0 0 1 0 7.744\" /><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\" /><circle cx=\"9\" cy=\"7\" r=\"4\" />", "Sales and catering systems", "Account history, signed contracts, group blocks and event details."],
+    ["<path d=\"M10 22v-6.57\" /><path d=\"M12 11h.01\" /><path d=\"M12 7h.01\" /><path d=\"M14 15.43V22\" /><path d=\"M15 16a5 5 0 0 0-6 0\" /><path d=\"M16 11h.01\" /><path d=\"M16 7h.01\" /><path d=\"M8 11h.01\" /><path d=\"M8 7h.01\" /><rect x=\"4\" y=\"2\" width=\"16\" height=\"20\" rx=\"2\" />", "Property management systems", "Actualized room nights, ADR, pickup and realized revenue."],
+    ["<path d=\"M12 16v5\" /><path d=\"M16 14.639V21\" /><path d=\"M20 10.656V21\" /><path d=\"m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15\" /><path d=\"M4 18.463V21\" /><path d=\"M8 14.656V21\" />", "Revenue management and financial systems", "Forecasts, budgets, demand, availability and commercial contribution."],
+  ]
+  return `
+    <aside class="source-panel" aria-label="Where the data comes from">
+      <h2>Where the data comes from</h2>
+      <ul>
+        ${sources.map(([icon, title, detail]) => `<li>${lucideIcon(icon)}<div><strong>${esc(title)}</strong><p>${esc(detail)}</p></div></li>`).join("")}
+      </ul>
+      <p class="source-note">Bid Desk would use authorized MCP integrations to connect these sources and reconstruct the customer's negotiation history. No live integrations exist in this prototype.</p>
+    </aside>`
+}
+
 function renderAbout() {
   shell("About Bid Desk", `
-    <a class="back" href="#inbox">All group RFPs</a>
+    <div class="page-with-rail about-page">
+      ${rfpRail("about")}
+      <div class="about-layout">
     <article class="about">
       <h1>About Bid Desk</h1>
       <p class="lede">Understand how a customer buys before deciding how to sell to them.</p>
@@ -1458,6 +1518,8 @@ function renderAbout() {
         <li><a href="#association"><b>Counter:</b> Identify a more favorable rate or package based on historical negotiation behavior.</a></li>
         <li><a href="#vanta"><b>Decline or reposition:</b> Recognize when requested dates do not make financial sense and explore alternatives.</a></li>
       </ul>
+      <h2>Product scope</h2>
+      <p>The initial product scope focuses on customers with available negotiation history. Supporting customers without direct historical evidence is a future iteration requiring further discovery. The comparable-group scenarios remain available for feedback. Their buyer intelligence is exploratory.</p>
       <h2>Help shape the product</h2>
       <p>Would having this information change how you respond to a group RFP? What’s missing?</p>
       <p>I’m looking for feedback from hotel sales and revenue management professionals.</p>
@@ -1478,21 +1540,33 @@ function renderAbout() {
         <p>A policy floor, a calculated break-even, and a higher contribution hurdle are different numbers. On Vanta’s requested dates the simplified break-even is $316.33, so the lowest whole-dollar rate that clears it is $317. The $280 figure is an illustrative policy floor. It does not clear that break-even.</p>
         <p>The stored nets are +$36,000, +$20,092, +$35,212, −$20,200, and +$56,200. The Association difference of $15,120 is $11,520 of room contribution after commission and $3,600 of assumed food contribution. The Vanta difference of $76,400 is the change in the stored displacement. Neither figure is a measured outcome.</p>
       </details>
-    </article>`)
+    </article>
+      ${sourcePanel()}
+      </div>
+    </div>`)
 }
 
 function render(options = {}) {
+  hideChartTip()
+  let raw = location.hash.replace(/^#/, "")
+  if (raw === "inbox") {
+    history.replaceState(null, "", `${location.pathname}${location.search}#pipeline`)
+    raw = "pipeline"
+  }
+  if (!raw) {
+    history.replaceState(null, "", `${location.pathname}${location.search}#meridian`)
+    raw = "meridian"
+  }
   const lookId = currentLookId()
   const id = lookId || currentId()
-  const raw = location.hash.replace(/^#/, "")
   if (raw === "about") {
     renderAbout()
     if (options.scroll !== "keep") window.scrollTo(0, 0)
     return
   }
   if (!id) {
-    if (raw && raw !== "inbox") {
-      shell("Not found — Bid Desk", `<p>No group RFP matches this link.</p><p><a class="back" href="#inbox">All group RFPs</a></p>`)
+    if (raw !== "pipeline") {
+      shell("Not found — Bid Desk", `<p>No group RFP matches this link.</p><p><a class="back" href="#pipeline">Pipeline</a></p>`)
       return
     }
     renderInbox()
@@ -1604,6 +1678,7 @@ function paintSearch(query) {
 }
 
 let chartTip = null
+let chartTipHit = null
 
 function ensureChartTip() {
   if (!chartTip) {
@@ -1616,12 +1691,18 @@ function ensureChartTip() {
 }
 
 function hideChartTip() {
+  chartTipHit = null
   if (chartTip) chartTip.hidden = true
 }
 
 function showChartTip(hit) {
+  if (!hit?.isConnected) {
+    hideChartTip()
+    return
+  }
+  chartTipHit = hit
   const node = ensureChartTip()
-  node.textContent = hit.getAttribute("data-tip")
+  node.innerHTML = hit.getAttribute("data-tip")
   node.hidden = false
   const rect = hit.getBoundingClientRect()
   const above = rect.top > 56
@@ -1656,7 +1737,18 @@ document.addEventListener("focusout", (event) => {
   if (event.target.closest?.("[data-tip]")) hideChartTip()
 })
 
-window.addEventListener("scroll", hideChartTip, true)
+document.addEventListener("click", (event) => {
+  const hit = event.target.closest?.("[data-tip]")
+  if (hit) {
+    showChartTip(hit)
+    return
+  }
+  hideChartTip()
+})
+
+window.addEventListener("scroll", () => {
+  if (chartTipHit) showChartTip(chartTipHit)
+}, true)
 
 document.addEventListener("submit", (event) => {
   if (event.target.id === "find-form") event.preventDefault()
@@ -1678,7 +1770,15 @@ function paintScenario(deal) {
   }
   Object.entries(fields).forEach(([name, text]) => {
     const node = document.querySelector(`[data-bind="yours-${name}"]`)
-    if (node) node.textContent = text
+    if (!node) return
+    node.textContent = text
+    const row = node.closest("tr")
+    const label = node.getAttribute("data-tip-label") || ""
+    const requested = row?.children[1]?.textContent || ""
+    const recommended = row?.children[2]?.textContent || ""
+    const tip = `<strong>${esc(label)}</strong><span>Requested ${esc(requested)}</span><span>Recommended ${esc(recommended)}</span><span>Your scenario ${esc(text)}</span>`
+    row?.querySelectorAll("[data-tip]").forEach((cell) => cell.setAttribute("data-tip", tip))
+    if (chartTipHit && row?.contains(chartTipHit)) showChartTip(chartTipHit)
   })
   const read = document.querySelector("[data-bind='your-read']")
   if (read) read.textContent = yourRead(deal, yours, source)
