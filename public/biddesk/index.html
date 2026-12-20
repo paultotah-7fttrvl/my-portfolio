@@ -116,25 +116,57 @@
         color: #f0b4b2;
         font-size: 0.85rem;
       }
+      #landing .hero-copy { display: none; }
       #app { display: none; }
       @media (max-width: 760px) {
-        body:has(#landing) { overflow: auto; }
         #landing,
         #landing .hero-frame {
-          height: auto;
+          height: 100dvh;
           min-height: 100dvh;
-          overflow: visible;
+          overflow: hidden;
         }
         #landing .hero-art {
           width: 100%;
-          height: auto;
-          object-fit: contain;
-          object-position: center top;
+          height: 100%;
+          object-fit: cover;
+          object-position: right center;
+        }
+        #landing .hero-copy {
+          display: block;
+          position: absolute;
+          top: 0;
+          right: 0;
+          left: 0;
+          padding: 28px 20px 120px;
+          background: linear-gradient(180deg, rgba(16, 31, 53, 0.82) 0%, rgba(16, 31, 53, 0.42) 58%, rgba(16, 31, 53, 0) 100%);
+          color: #fff;
+        }
+        #landing .hero-copy p { margin: 0; }
+        #landing .hero-kicker {
+          font-size: 1.05rem;
+          font-weight: 700;
+          letter-spacing: -0.02em;
+        }
+        #landing .hero-title {
+          margin-top: 18px;
+          font-size: 2rem;
+          font-weight: 700;
+          letter-spacing: -0.03em;
+          line-height: 1.12;
+        }
+        #landing .hero-sub {
+          margin-top: 10px;
+          color: #d5deea;
+          font-size: 0.95rem;
+          line-height: 1.4;
         }
         #landing .login-panel {
-          position: static;
+          position: absolute;
+          right: 12px;
+          bottom: 12px;
+          left: 12px;
           width: auto;
-          margin: 16px 12px 24px;
+          margin: 0;
         }
       }
     </style>
@@ -149,6 +181,11 @@
           height="941"
           alt="Bid Desk. Know how they buy. Know what to offer. Negotiation intelligence for hotel group sales. Modeled counteroffer uplift +$15,120. Modeled alternate-date uplift +$76,400. Illustrative scenarios. Not actual results."
         />
+        <div class="hero-copy">
+          <p class="hero-kicker">Bid Desk</p>
+          <p class="hero-title">Know how they buy.<br>Know what to offer.</p>
+          <p class="hero-sub">Negotiation intelligence for hotel group sales.</p>
+        </div>
         <form class="login-panel" id="gate-form">
           <h1>Explore Bid Desk</h1>
           <label for="password">Password</label>
