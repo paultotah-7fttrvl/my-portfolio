@@ -132,6 +132,8 @@ button { margin: 0; }
 .app-nav a[aria-current="page"],
 .about-link[aria-current="page"] { color: var(--ink); }
 
+.about-short { display: none; }
+
 .about { max-width: 40rem; }
 
 .about-page .about { max-width: none; }
@@ -1714,7 +1716,18 @@ body.feedback-modal-open { overflow: hidden; }
     text-align: right;
   }
 
-  .app-nav { margin-top: 0; gap: 10px; }
+  .wordmark { white-space: nowrap; }
+
+  .top > div:first-child { flex: 0 0 auto; }
+
+  .app-nav { margin-top: 0; gap: 8px; }
+
+  .about-full { display: none; }
+
+  .about-short { display: inline; }
+
+  .app-nav a,
+  .feedback-launch { font-size: 0.8rem; }
 
   .about-link,
   .feedback-launch { margin: 0; }

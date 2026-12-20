@@ -18,6 +18,15 @@ try {
   state.feedback = {}
 }
 
+function lastWorkspaceId() {
+  const saved = sessionStorage.getItem("biddesk-workspace")
+  return DEALS.some((deal) => deal.id === saved) ? saved : "meridian"
+}
+
+function rememberWorkspace(id) {
+  if (DEALS.some((deal) => deal.id === id)) sessionStorage.setItem("biddesk-workspace", id)
+}
+
 const CHECKS = []
 
 function money(amount, { sign = false } = {}) {
@@ -508,6 +517,8 @@ function shell(title, main) {
     ? `<p class="checks">${CHECKS.map(esc).join("<br>")}</p>`
     : ""
   const hash = currentHash()
+  const workspaceId = lastWorkspaceId()
+  const onWorkspace = Boolean(currentId() || currentLookId())
   document.getElementById("app").innerHTML = `
     <header class="top">
       <div>
@@ -518,8 +529,9 @@ function shell(title, main) {
         <p>Riley Okada · Sales manager</p>
         <p class="sample">Sample data · not connected to Cvent</p>
         <nav class="app-nav" aria-label="Application">
+          <a href="#${workspaceId}"${onWorkspace ? ' aria-current="page"' : ""}>Workspace</a>
           <a href="#pipeline"${hash === "pipeline" ? ' aria-current="page"' : ""}>Pipeline</a>
-          <a class="about-link" href="#about"${hash === "about" ? ' aria-current="page"' : ""}>About Bid Desk</a>
+          <a class="about-link" href="#about" aria-label="About Bid Desk"${hash === "about" ? ' aria-current="page"' : ""}><span class="about-full">About Bid Desk</span><span class="about-short">About</span></a>
           <button type="button" class="feedback-launch" data-feedback-open aria-haspopup="dialog" aria-expanded="${state.feedbackOpen}">Feedback</button>
         </nav>
       </div>
@@ -1642,6 +1654,7 @@ function render(options = {}) {
     if (options.scroll !== "keep") window.scrollTo(0, 0)
     return
   }
+  rememberWorkspace(id)
   renderWorkspace(dealById(id))
   if (options.scroll === "keep") return
   window.scrollTo(0, 0)
