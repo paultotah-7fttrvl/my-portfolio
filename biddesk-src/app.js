@@ -497,12 +497,17 @@ function calcLines(title, result, spendNote) {
     </div>`
 }
 
+function currentHash() {
+  return location.hash.replace(/^#/, "")
+}
+
 function shell(title, main) {
   document.title = title
   document.getElementById("app").classList.toggle("feedback-open", state.feedbackOpen)
   const checks = CHECKS.length
     ? `<p class="checks">${CHECKS.map(esc).join("<br>")}</p>`
     : ""
+  const hash = currentHash()
   document.getElementById("app").innerHTML = `
     <header class="top">
       <div>
@@ -512,13 +517,17 @@ function shell(title, main) {
       <div class="whoami">
         <p>Riley Okada · Sales manager</p>
         <p class="sample">Sample data · not connected to Cvent</p>
-        <a class="about-link" href="#about"${location.hash.replace(/^#/, "") === "about" ? ' aria-current="page"' : ""}>About Bid Desk</a>
-        <button type="button" class="feedback-launch" data-feedback aria-expanded="${state.feedbackOpen}">Feedback</button>
+        <nav class="app-nav" aria-label="Application">
+          <a href="#pipeline"${hash === "pipeline" ? ' aria-current="page"' : ""}>Pipeline</a>
+          <a class="about-link" href="#about"${hash === "about" ? ' aria-current="page"' : ""}>About Bid Desk</a>
+          <button type="button" class="feedback-launch" data-feedback-open aria-haspopup="dialog" aria-expanded="${state.feedbackOpen}">Feedback</button>
+        </nav>
       </div>
     </header>
     ${feedbackPanel()}
     ${checks}
     <main>${main}</main>`
+  syncFeedbackModal()
 }
 
 function evidenceKind(deal) {
@@ -726,22 +735,19 @@ function renderInbox() {
     </tr>`).join("")
 
   shell("Pipeline — Bid Desk", `
-    <div class="page-with-rail">
-      ${rfpRail("pipeline")}
-      <div class="page-main">
-        <p class="kicker">Where will they sign?</p>
-        <h1>Pipeline</h1>
-        <form id="find-form" class="find" role="search">
-          <label for="find">Planner or account</label>
-          <input id="find" type="search" placeholder="Dana Okonkwo or Meridian" autocomplete="off">
-        </form>
-        <ul class="find-results" id="find-results"></ul>
-        <div class="table-wrap">
-          <table class="pipeline">
-            <thead><tr><th>Account</th><th>Dates</th><th>Rooms</th><th>Asked</th><th>Likely to sign</th><th>Condition</th><th>Evidence</th></tr></thead>
-            <tbody>${rows}</tbody>
-          </table>
-        </div>
+    <div class="page-main pipeline-page">
+      <p class="kicker">Where will they sign?</p>
+      <h1>Pipeline</h1>
+      <form id="find-form" class="find" role="search">
+        <label for="find">Planner or account</label>
+        <input id="find" type="search" placeholder="Dana Okonkwo or Meridian" autocomplete="off">
+      </form>
+      <ul class="find-results" id="find-results"></ul>
+      <div class="table-wrap">
+        <table class="pipeline">
+          <thead><tr><th>Account</th><th>Dates</th><th>Rooms</th><th>Asked</th><th>Likely to sign</th><th>Condition</th><th>Evidence</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
       </div>
     </div>`)
 }
@@ -761,9 +767,9 @@ function feedbackText(notes) {
 
 function feedbackStatusText() {
   if (state.feedbackStatus === "sending") return "Sending…"
-  if (state.feedbackStatus === "sent") return "Sent to Paul Totah."
+  if (state.feedbackStatus === "sent") return "Feedback submitted. Thank you."
   if (state.feedbackStatus === "empty") return "Write at least one answer before submitting."
-  if (state.feedbackStatus === "error") return "The notes were not sent. Try again, or copy them."
+  if (state.feedbackStatus === "error") return "The feedback was not sent. Try again, or copy the notes."
   return ""
 }
 
@@ -775,10 +781,11 @@ function feedbackPanel() {
     </label>`
   const sending = state.feedbackStatus === "sending"
   return `
-    <aside class="feedback-panel" ${state.feedbackOpen ? "" : "hidden"} aria-label="Prototype feedback">
+    <div class="feedback-backdrop" data-feedback-close ${state.feedbackOpen ? "" : "hidden"}></div>
+    <div class="feedback-panel" role="dialog" aria-modal="true" aria-labelledby="feedback-title" tabindex="-1" ${state.feedbackOpen ? "" : "hidden"}>
       <div class="feedback-head">
-        <h2>Feedback</h2>
-        <button type="button" class="ghost" data-feedback>Close</button>
+        <h2 id="feedback-title">Feedback</h2>
+        <button type="button" class="ghost" data-feedback-close>Close</button>
       </div>
       <p class="metric-note">Submit emails these answers to Paul Totah.</p>
       <form data-feedback-form>
@@ -787,12 +794,68 @@ function feedbackPanel() {
         </label>
         ${FEEDBACK_QUESTIONS.map(field).join("")}
         <div class="feedback-actions">
-          <button type="submit"${sending ? " disabled" : ""}>Submit feedback</button>
+          <button type="submit"${sending ? " disabled" : ""}>Submit</button>
           <button type="button" class="ghost" data-copy-feedback>Copy feedback</button>
         </div>
         <p class="feedback-status" role="status">${esc(feedbackStatusText())}</p>
       </form>
-    </aside>`
+    </div>`
+}
+
+let feedbackReturnFocus = null
+
+function feedbackFocusables() {
+  const panel = document.querySelector(".feedback-panel")
+  if (!panel || panel.hidden) return []
+  return [...panel.querySelectorAll("button, textarea, input, a[href]")].filter((node) => !node.disabled && node.tabIndex !== -1)
+}
+
+function paintFeedbackStatus() {
+  const status = document.querySelector(".feedback-status")
+  if (status) status.textContent = feedbackStatusText()
+  const submit = document.querySelector("[data-feedback-form] button[type='submit']")
+  if (submit) submit.disabled = state.feedbackStatus === "sending"
+  if (state.feedbackStatus === "sent") {
+    FEEDBACK_QUESTIONS.forEach(([id]) => {
+      const field = document.getElementById(`fb-${id}`)
+      if (field) field.value = ""
+    })
+  }
+}
+
+function syncFeedbackModal() {
+  const open = state.feedbackOpen
+  document.getElementById("app")?.classList.toggle("feedback-open", open)
+  document.body.classList.toggle("feedback-modal-open", open)
+  const launch = document.querySelector("[data-feedback-open]")
+  if (launch) launch.setAttribute("aria-expanded", String(open))
+  const panel = document.querySelector(".feedback-panel")
+  const backdrop = document.querySelector(".feedback-backdrop")
+  if (panel) panel.hidden = !open
+  if (backdrop) backdrop.hidden = !open
+  document.querySelectorAll(".top, main, .checks").forEach((node) => {
+    if (open) node.setAttribute("inert", "")
+    else node.removeAttribute("inert")
+  })
+}
+
+function openFeedback() {
+  feedbackReturnFocus = document.activeElement
+  state.feedbackOpen = true
+  syncFeedbackModal()
+  const panel = document.querySelector(".feedback-panel")
+  const first = document.querySelector(".feedback-panel [data-feedback-close]") || feedbackFocusables()[0]
+  panel?.focus?.()
+  first?.focus()
+}
+
+function closeFeedback() {
+  state.feedbackOpen = false
+  syncFeedbackModal()
+  const restore = feedbackReturnFocus
+  feedbackReturnFocus = null
+  if (restore && typeof restore.focus === "function" && restore.isConnected) restore.focus()
+  else document.querySelector("[data-feedback-open]")?.focus()
 }
 
 async function submitFeedback() {
@@ -800,11 +863,11 @@ async function submitFeedback() {
   const answered = FEEDBACK_QUESTIONS.some(([id]) => String(notes[id] || "").trim())
   if (!answered) {
     state.feedbackStatus = "empty"
-    render({ scroll: "keep" })
+    paintFeedbackStatus()
     return
   }
   state.feedbackStatus = "sending"
-  render({ scroll: "keep" })
+  paintFeedbackStatus()
   const page = location.hash.replace(/^#/, "") || "meridian"
   const payload = {
     access_key: WEB3FORMS_ACCESS_KEY,
@@ -837,7 +900,7 @@ async function submitFeedback() {
   } finally {
     window.clearTimeout(timer)
   }
-  render({ scroll: "keep" })
+  paintFeedbackStatus()
 }
 
 function scenarioKey(deal) {
@@ -1506,8 +1569,7 @@ function sourcePanel() {
 
 function renderAbout() {
   shell("About Bid Desk", `
-    <div class="page-with-rail about-page">
-      ${rfpRail("about")}
+    <div class="about-page">
       <div class="about-layout">
     <article class="about">
       <h1>About Bid Desk</h1>
@@ -1861,9 +1923,12 @@ document.addEventListener("input", (event) => {
 })
 
 document.addEventListener("click", async (event) => {
-  if (event.target.closest("[data-feedback]")) {
-    state.feedbackOpen = !state.feedbackOpen
-    render({ scroll: "keep" })
+  if (event.target.closest("[data-feedback-open]")) {
+    openFeedback()
+    return
+  }
+  if (event.target.closest("[data-feedback-close]")) {
+    closeFeedback()
     return
   }
   const jump = event.target.closest("[data-jump]")
@@ -1950,7 +2015,37 @@ document.addEventListener("submit", (event) => {
   submitFeedback()
 })
 
-window.addEventListener("hashchange", render)
+document.addEventListener("keydown", (event) => {
+  if (!state.feedbackOpen) return
+  if (event.key === "Escape") {
+    event.preventDefault()
+    closeFeedback()
+    return
+  }
+  if (event.key !== "Tab") return
+  const items = feedbackFocusables()
+  if (!items.length) return
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement
+  if (!items.includes(active)) {
+    event.preventDefault()
+    ;(event.shiftKey ? last : first).focus()
+    return
+  }
+  if (event.shiftKey && active === first) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && active === last) {
+    event.preventDefault()
+    first.focus()
+  }
+})
+
+window.addEventListener("hashchange", () => {
+  if (state.feedbackOpen) closeFeedback()
+  render()
+})
 
 runChecks()
 render()
